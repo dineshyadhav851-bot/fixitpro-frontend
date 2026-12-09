@@ -747,3 +747,28 @@ body {
   font-weight: 700;
   cursor: pointer;
 }
+* {
+  box-sizing: border-box;
+}
+
+textarea {
+  resize: none !important;
+  width: 100%;
+  max-width: 100%;
+}
+
+input,
+select,
+textarea {
+  width: 100%;
+  max-width: 100%;
+}
+
+.auth-card,
+.modal-box,
+.profile-card,
+.service-card,
+.booking-card {
+  max-width: 100%;
+  overflow-x: hidden;
+}

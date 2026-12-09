@@ -1,8 +1,13 @@
 import React, { useState, useEffect } from "react";
 import "./App.css";
 
-const BOOKING_API = "http://localhost:8080/api/bookings";
-const AUTH_API = "http://localhost:8080/api/auth";
+const BACKEND_BASE =
+  window.location.hostname === "localhost"
+    ? "http://localhost:8080"
+    : "https://lx4t19ll-8080.inc1.devtunnels.ms";
+
+const BOOKING_API = `${BACKEND_BASE}/api/bookings`;
+const AUTH_API = `${BACKEND_BASE}/api/auth`;
 
 const INITIAL_SERVICERS = [
   {
@@ -103,6 +108,14 @@ const MASTER_SLOTS = [
   { label: "07:30 PM - 09:00 PM", start: 19.5, end: 21 },
 ];
 
+const VALID_ALLOWED_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp", ".pdf"];
+
+const isAllowedProofFile = (fileName) => {
+  if (!fileName) return false;
+  const lower = fileName.toLowerCase();
+  return VALID_ALLOWED_EXTENSIONS.some((ext) => lower.endsWith(ext));
+};
+
 const parseHour = (timeStr) => {
   if (!timeStr) return 9;
   const [h, m] = timeStr.split(":").map(Number);
@@ -133,26 +146,29 @@ function App() {
     return savedServices ? JSON.parse(savedServices) : INITIAL_SERVICES;
   });
 
-  // Auth Form States
   const [isSignup, setIsSignup] = useState(false);
+  const [isForgotPassword, setIsForgotPassword] = useState(false);
   const [authRole, setAuthRole] = useState("client");
   const [authName, setAuthName] = useState("");
   const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
   const [authPhone, setAuthPhone] = useState("");
   const [authAltPhone, setAuthAltPhone] = useState("");
   const [authAddress, setAuthAddress] = useState("");
+  const [authBannerMsg, setAuthBannerMsg] = useState("");
+  const [authLoading, setAuthLoading] = useState(false);
 
-  // OTP Verification States
-  const [otpChannel, setOtpChannel] = useState("email");
   const [otpSent, setOtpSent] = useState(false);
   const [otpLoading, setOtpLoading] = useState(false);
   const [enteredOtp, setEnteredOtp] = useState("");
-  const [fallbackOtp, setFallbackOtp] = useState("");
   const [isOtpVerified, setIsOtpVerified] = useState(false);
   const [otpStatusMsg, setOtpStatusMsg] = useState("");
 
-  // Servicer Registration & Availability Window States
+  const [authCompanyId, setAuthCompanyId] = useState("");
+  const [isCompanyVerified, setIsCompanyVerified] = useState(false);
+  const [companyStatusMsg, setCompanyStatusMsg] = useState("");
+
   const [authSkill, setAuthSkill] = useState("Electrician");
   const [authExperience, setAuthExperience] = useState("");
   const [authServiceArea, setAuthServiceArea] = useState("");
@@ -161,7 +177,6 @@ function App() {
   const [skillProofPreview, setSkillProofPreview] = useState("");
   const [skillProofName, setSkillProofName] = useState("");
 
-  // Servicer Add New Service (With Estimated Cost Range + Description)
   const [newSvcTitle, setNewSvcTitle] = useState("");
   const [newSvcCategory, setNewSvcCategory] = useState("Electrician");
   const [newSvcDesc, setNewSvcDesc] = useState("");
@@ -169,7 +184,6 @@ function App() {
   const [newSvcMaxCost, setNewSvcMaxCost] = useState("");
   const [newSvcDuration, setNewSvcDuration] = useState("45 mins");
 
-  // Navigation & Bookings State
   const [activeTab, setActiveTab] = useState(() => {
     const savedUser = localStorage.getItem("fixitpro_user");
     if (savedUser) {
@@ -183,7 +197,6 @@ function App() {
     return saved ? JSON.parse(saved) : [];
   });
 
-  // Client Booking Modal State
   const [selectedService, setSelectedService] = useState(null);
   const [chosenServicerName, setChosenServicerName] = useState("");
   const [customerName, setCustomerName] = useState("");
@@ -197,13 +210,15 @@ function App() {
   const [timeSlot, setTimeSlot] = useState("");
   const [issueNotes, setIssueNotes] = useState("");
 
-  // Servicer Post-Work Billing Modal State
   const [billingBooking, setBillingBooking] = useState(null);
   const [serviceChargeInput, setServiceChargeInput] = useState("");
   const [materialsList, setMaterialsList] = useState([]);
   const [itemName, setItemName] = useState("");
   const [itemCost, setItemCost] = useState("");
   const [workSummary, setWorkSummary] = useState("");
+
+  const [upiModalBooking, setUpiModalBooking] = useState(null);
+  const [upiTxnRef, setUpiTxnRef] = useState("");
 
   const [profileSavedMsg, setProfileSavedMsg] = useState("");
 
@@ -219,8 +234,12 @@ function App() {
         if (res.ok) {
           const data = await res.json();
           if (data && data.length > 0) {
-            setBookings(data);
-            localStorage.setItem("fixitpro_bookings", JSON.stringify(data));
+            const normalized = data.map((b) => ({
+              ...b,
+              materials: b.materialsJson ? JSON.parse(b.materialsJson) : b.materials || [],
+            }));
+            setBookings(normalized);
+            localStorage.setItem("fixitpro_bookings", JSON.stringify(normalized));
           }
         }
       } catch (err) {}
@@ -228,15 +247,19 @@ function App() {
     loadBookings();
   }, []);
 
-  // OTP Functions
+  const resetAuthHelpers = () => {
+    setAuthBannerMsg("");
+    setOtpSent(false);
+    setIsOtpVerified(false);
+    setEnteredOtp("");
+    setOtpStatusMsg("");
+    setIsCompanyVerified(false);
+    setCompanyStatusMsg("");
+  };
+
   const handleSendOtp = async () => {
-    const targetValue = otpChannel === "email" ? authEmail : authPhone;
-    if (!targetValue) {
-      alert(
-        otpChannel === "email"
-          ? "First un Email address enter pannu macha!"
-          : "First un Mobile number enter pannu macha!"
-      );
+    if (!authEmail.trim()) {
+      alert("Please enter your Gmail address first!");
       return;
     }
 
@@ -248,74 +271,216 @@ function App() {
       const res = await fetch(`${AUTH_API}/send-otp`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: otpChannel === "email" ? authEmail : "",
-          phone: otpChannel === "mobile" ? authPhone : "",
-        }),
+        body: JSON.stringify({ email: authEmail.trim() }),
       });
       const data = await res.json();
-      setOtpSent(true);
-      setOtpStatusMsg(data.message);
-      if (data.demoOtp) setFallbackOtp(data.demoOtp);
+      if (data.success) {
+        setOtpSent(true);
+        setOtpStatusMsg(data.message);
+      } else {
+        setOtpStatusMsg("❌ " + (data.message || "Unable to send OTP."));
+      }
     } catch (err) {
-      const localOtp = Math.floor(1000 + Math.random() * 9000).toString();
-      setFallbackOtp(localOtp);
-      setOtpSent(true);
-      setOtpStatusMsg(`Demo OTP generated: ${localOtp}`);
+      setOtpStatusMsg("❌ Backend server offline. Start Spring Boot on port 8080.");
     }
     setOtpLoading(false);
   };
 
   const handleVerifyOtp = async () => {
-    const targetValue = otpChannel === "email" ? authEmail : authPhone;
-    if (!enteredOtp) return;
+    if (!enteredOtp.trim()) return;
 
     try {
       const res = await fetch(`${AUTH_API}/verify-otp`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ target: targetValue, otp: enteredOtp }),
+        body: JSON.stringify({
+          email: authEmail.trim(),
+          otp: enteredOtp.trim(),
+        }),
       });
       const data = await res.json();
       if (data.success) {
         setIsOtpVerified(true);
         setOtpStatusMsg("✅ " + data.message);
-        return;
-      } else if (!fallbackOtp) {
+      } else {
         alert("❌ " + data.message);
-        return;
       }
-    } catch (err) {}
-
-    if (fallbackOtp && enteredOtp === fallbackOtp) {
-      setIsOtpVerified(true);
-      setOtpStatusMsg("✅ OTP Verified Successfully!");
-    } else {
-      alert("❌ Invalid OTP!");
+    } catch (err) {
+      alert("❌ Unable to verify OTP. Check backend connection.");
     }
   };
 
-  const handleSkillProofChange = (file) => {
+  const handleVerifyCompanyId = async () => {
+    if (!authCompanyId.trim()) {
+      alert("⚠️ Please enter your Company-Issued Verification ID!");
+      return;
+    }
+    try {
+      const res = await fetch(`${AUTH_API}/verify-company-id`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ companyId: authCompanyId.trim() }),
+      });
+      const data = await res.json();
+      setIsCompanyVerified(Boolean(data.valid));
+      setCompanyStatusMsg(data.message);
+    } catch (err) {
+      setCompanyStatusMsg("❌ Unable to verify Company ID. Check backend connection.");
+    }
+  };
+
+  const handleResetPasswordSubmit = async (e) => {
+    e.preventDefault();
+    if (!authEmail.trim() || !enteredOtp.trim() || !newPassword.trim()) {
+      setAuthBannerMsg("⚠️ Please fill in your Email, Gmail OTP, and New Password!");
+      return;
+    }
+
+    setAuthLoading(true);
+    setAuthBannerMsg("");
+    try {
+      const res = await fetch(`${AUTH_API}/reset-password`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: authEmail.trim(),
+          otp: enteredOtp.trim(),
+          newPassword: newPassword.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setIsForgotPassword(false);
+        setAuthPassword("");
+        setNewPassword("");
+        resetAuthHelpers();
+        setAuthBannerMsg("✅ Password updated! Please sign in with your new password.");
+      } else {
+        setAuthBannerMsg("❌ " + data.message);
+      }
+    } catch (err) {
+      setAuthBannerMsg("❌ Unable to connect to the server. Please try again shortly.");
+    }
+    setAuthLoading(false);
+  };
+
+  const handleSkillProofChange = (e) => {
+    const file = e.target.files[0];
     if (!file) return;
+    if (!isAllowedProofFile(file.name)) {
+      alert("❌ Invalid File! Only company-issued JPG, PNG, WEBP, or PDF certificates are accepted.");
+      e.target.value = "";
+      setSkillProofName("");
+      setSkillProofPreview("");
+      return;
+    }
     setSkillProofName(file.name);
     setSkillProofPreview(URL.createObjectURL(file));
   };
 
-  const handleAuthSubmit = (e) => {
+  const completeLoginSession = (loggedUserObj) => {
+    localStorage.setItem("fixitpro_user", JSON.stringify(loggedUserObj));
+    setUser(loggedUserObj);
+    setActiveTab(loggedUserObj.role === "servicer" ? "workspace" : "services");
+  };
+
+  const handleAuthSubmit = async (e) => {
     e.preventDefault();
-    if (isSignup && !isOtpVerified) {
-      alert("⚠️ Please verify your Email/Mobile OTP first!");
-      return;
-    }
-    if (authRole === "servicer" && isSignup && !skillProofPreview) {
-      alert("⚠️ Please upload your Skill Proof Certificate / Photo!");
+    setAuthBannerMsg("");
+
+    if (!isSignup) {
+      setAuthLoading(true);
+      try {
+        const res = await fetch(`${AUTH_API}/login`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: authEmail.trim(),
+            password: authPassword,
+          }),
+        });
+        const data = await res.json();
+
+        if (data.success) {
+          const loggedUser = {
+            id: data.user.id,
+            name: data.user.name || authEmail.split("@")[0],
+            email: data.user.email,
+            phone: data.user.phone || "9876543210",
+            altPhone: "",
+            address: "12, Anna Nagar, Chennai",
+            role: authRole,
+            ...(authRole === "servicer"
+              ? {
+                  skill: authSkill || "AC Repair",
+                  experience: "4 Years",
+                  availFrom: "09:00",
+                  availTo: "18:00",
+                }
+              : {}),
+          };
+          completeLoginSession(loggedUser);
+        } else if (data.accountNotFound) {
+          setIsSignup(true);
+          setAuthBannerMsg(
+            "⚠️ No account found with this email! Please verify your Gmail OTP below to create a new account."
+          );
+        } else {
+          setAuthBannerMsg(
+            "❌ " + (data.message || "Incorrect password! Click Forgot Password to reset.")
+          );
+        }
+      } catch (err) {
+        setAuthBannerMsg("❌ Unable to connect to the backend server.");
+      }
+      setAuthLoading(false);
       return;
     }
 
-    const finalName = isSignup && authName ? authName : authEmail.split("@")[0];
+    if (!isOtpVerified) {
+      alert("⚠️ Please verify your Gmail OTP first!");
+      return;
+    }
+    if (authRole === "servicer") {
+      if (!isCompanyVerified) {
+        alert("⚠️ Please verify your official FixItPro Company Verification ID first!");
+        return;
+      }
+      if (!skillProofName) {
+        alert("⚠️ Please upload your Company-Approved Certificate / ID Proof (JPG/PNG/PDF)!");
+        return;
+      }
+    }
+
+    setAuthLoading(true);
+    const finalName = authName.trim() || authEmail.split("@")[0];
+
+    try {
+      const regRes = await fetch(`${AUTH_API}/register`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: finalName,
+          email: authEmail.trim(),
+          phone: authPhone.trim() || "9876543210",
+          password: authPassword,
+          role: authRole.toUpperCase(),
+          companyId: authCompanyId.trim().toUpperCase(),
+          companyDocName: skillProofName,
+        }),
+      });
+      const regData = await regRes.json();
+
+      if (!regData.success) {
+        setAuthBannerMsg("⚠️ " + regData.message);
+        setAuthLoading(false);
+        return;
+      }
+    } catch (err) {}
+
     const baseUser = {
       name: finalName,
-      email: authEmail,
+      email: authEmail.trim(),
       password: authPassword,
       phone: authPhone || "9876543210",
       role: authRole,
@@ -327,22 +492,19 @@ function App() {
         altPhone: authAltPhone || "",
         address: authAddress || "12, Anna Nagar, Chennai",
       };
-      localStorage.setItem("fixitpro_user", JSON.stringify(loggedClient));
-      setUser(loggedClient);
-      setActiveTab("services");
+      completeLoginSession(loggedClient);
     } else {
       const loggedServicer = {
         ...baseUser,
+        companyId: authCompanyId.trim().toUpperCase(),
         skill: authSkill || "Electrician",
         experience: authExperience || "3 Years",
         address: authServiceArea || "Anna Nagar Service Zone, Chennai",
         availFrom: authAvailFrom || "09:00",
         availTo: authAvailTo || "18:00",
-        skillProofName: skillProofName || "Verified_Skill_Certificate.jpg",
+        skillProofName: skillProofName || "Verified_Company_Certificate.pdf",
         skillProofPreview: skillProofPreview,
       };
-      localStorage.setItem("fixitpro_user", JSON.stringify(loggedServicer));
-      setUser(loggedServicer);
 
       const exists = servicersList.some(
         (s) => s.name.toLowerCase() === finalName.toLowerCase()
@@ -371,38 +533,9 @@ function App() {
           ];
       setServicersList(updatedServicers);
       localStorage.setItem("fixitpro_servicers", JSON.stringify(updatedServicers));
-      setActiveTab("workspace");
+      completeLoginSession(loggedServicer);
     }
-  };
-
-  const handleDemoLogin = (demoRole) => {
-    const demoUser =
-      demoRole === "client"
-        ? {
-            name: "Dinesh",
-            email: "dineshyadhav851@gmail.com",
-            password: "demo123",
-            phone: "9876543210",
-            altPhone: "9876501234",
-            address: "45, Gandhi Street, Chennai",
-            role: "client",
-          }
-        : {
-            name: "Karthik",
-            email: "servicer@fixitpro.com",
-            password: "servicer123",
-            phone: "9123456780",
-            skill: "AC Repair",
-            experience: "5 Years",
-            availFrom: "09:00",
-            availTo: "18:00",
-            address: "FixItPro Service Hub, Chennai",
-            skillProofName: "Govt_Trade_License_Verified.pdf",
-            role: "servicer",
-          };
-    localStorage.setItem("fixitpro_user", JSON.stringify(demoUser));
-    setUser(demoUser);
-    setActiveTab(demoRole === "servicer" ? "workspace" : "services");
+    setAuthLoading(false);
   };
 
   const handleLogout = () => {
@@ -410,17 +543,15 @@ function App() {
     setUser(null);
     setAuthEmail("");
     setAuthPassword("");
-    setIsOtpVerified(false);
-    setOtpSent(false);
-    setEnteredOtp("");
-    setOtpStatusMsg("");
+    setNewPassword("");
+    setIsForgotPassword(false);
+    resetAuthHelpers();
   };
 
-  // Servicer Publishes Service with Estimated Cost Range + Description
   const handleAddService = (e) => {
     e.preventDefault();
     if (Number(newSvcMaxCost) < Number(newSvcMinCost)) {
-      alert("⚠️ Max estimated cost should be greater than Min cost!");
+      alert("⚠️ Maximum estimated cost should be greater than Minimum cost!");
       return;
     }
 
@@ -456,7 +587,6 @@ function App() {
     setTimeSlot("");
   };
 
-  // Slot Locking & Working Window Logic
   const activeServicerObj =
     servicersList.find((s) => s.name === chosenServicerName) ||
     servicersList[0];
@@ -468,7 +598,8 @@ function App() {
         b.bookingDate === date &&
         b.timeSlot === slotLabel &&
         b.status !== "Completed" &&
-        b.status !== "Cancelled"
+        b.status !== "Cancelled" &&
+        b.status !== "Rejected"
     );
   };
 
@@ -502,7 +633,6 @@ function App() {
     }
 
     const newBooking = {
-      id: Date.now(),
       serviceTitle: selectedService.title,
       category: selectedService.category,
       estimatedRange: `₹${selectedService.minCost} – ₹${selectedService.maxCost}`,
@@ -519,6 +649,8 @@ function App() {
       serviceCharge: 0,
       materials: [],
       price: 0,
+      paymentMethod: "NONE",
+      paymentStatus: "UNPAID",
     };
 
     try {
@@ -531,10 +663,10 @@ function App() {
         const saved = await res.json();
         syncBookings([{ ...newBooking, id: saved.id }, ...bookings]);
       } else {
-        syncBookings([newBooking, ...bookings]);
+        syncBookings([{ ...newBooking, id: Date.now() }, ...bookings]);
       }
     } catch (err) {
-      syncBookings([newBooking, ...bookings]);
+      syncBookings([{ ...newBooking, id: Date.now() }, ...bookings]);
     }
 
     setSelectedService(null);
@@ -556,8 +688,16 @@ function App() {
     } catch (err) {}
   };
 
-  const handleProofUpload = async (id, file) => {
+  const handleProofUpload = async (id, e) => {
+    const file = e.target.files[0];
     if (!file) return;
+
+    if (!isAllowedProofFile(file.name)) {
+      alert("❌ Only official JPG, PNG, WEBP, or PDF proof files are accepted!");
+      e.target.value = "";
+      return;
+    }
+
     const localUrl = URL.createObjectURL(file);
     const updated = bookings.map((b) =>
       b.id === id ? { ...b, proofImageUrl: localUrl } : b
@@ -567,14 +707,27 @@ function App() {
     const formData = new FormData();
     formData.append("file", file);
     try {
-      await fetch(`${BOOKING_API}/${id}/upload-proof`, {
+      const res = await fetch(`${BOOKING_API}/${id}/upload-proof`, {
         method: "POST",
         body: formData,
       });
+      if (res.ok) {
+        const saved = await res.json();
+        if (saved.proofImageUrl) {
+          const normalizedUrl = saved.proofImageUrl.replace(
+            "http://localhost:8080",
+            BACKEND_BASE
+          );
+          syncBookings(
+            bookings.map((b) =>
+              b.id === id ? { ...b, proofImageUrl: normalizedUrl } : b
+            )
+          );
+        }
+      }
     } catch (err) {}
   };
 
-  // Servicer Post-Work Actual Billing & Parts
   const openBillingModal = (booking) => {
     setBillingBooking(booking);
     setServiceChargeInput(booking.serviceCharge || "");
@@ -612,20 +765,52 @@ function App() {
             materials: materialsList,
             workSummary,
             price: grandTotalBill,
+            paymentStatus: b.paymentStatus === "PAID" ? "PAID" : "UNPAID",
           }
         : b
     );
     syncBookings(updated);
 
     try {
-      await fetch(`${BOOKING_API}/${billingBooking.id}/status`, {
+      await fetch(`${BOOKING_API}/${billingBooking.id}/bill`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: "Completed" }),
+        body: JSON.stringify({
+          serviceCharge: Number(serviceChargeInput || 0),
+          price: grandTotalBill,
+          workSummary,
+          materialsJson: JSON.stringify(materialsList),
+        }),
       });
     } catch (err) {}
 
     setBillingBooking(null);
+  };
+
+  const handlePaymentAction = async (bookingId, paymentMethod, paymentStatus) => {
+    const updated = bookings.map((b) =>
+      b.id === bookingId
+        ? { ...b, paymentMethod, paymentStatus }
+        : b
+    );
+    syncBookings(updated);
+
+    try {
+      await fetch(`${BOOKING_API}/${bookingId}/payment`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ paymentMethod, paymentStatus }),
+      });
+    } catch (err) {}
+  };
+
+  const handleConfirmUpiPayment = async (e) => {
+    e.preventDefault();
+    if (!upiModalBooking) return;
+    await handlePaymentAction(upiModalBooking.id, "UPI", "PAID");
+    setUpiModalBooking(null);
+    setUpiTxnRef("");
+    alert("✅ UPI Payment Confirmed! Receipt updated.");
   };
 
   const handleRating = async (id, star) => {
@@ -665,7 +850,6 @@ function App() {
     setTimeout(() => setProfileSavedMsg(""), 3000);
   };
 
-  // ================= 1. LOGIN / REGISTER SCREEN =================
   if (!user) {
     return (
       <div className="auth-wrapper">
@@ -675,310 +859,485 @@ function App() {
               FixIt<span>Pro</span>
             </h1>
             <p>
-              {isSignup
+              {isForgotPassword
+                ? "Reset Password via Gmail OTP"
+                : isSignup
                 ? authRole === "client"
-                  ? "Register Client Account with Email/Mobile OTP"
-                  : "Register Partner (OTP + Skill Proof + Working Hours)"
+                  ? "Register Client Account with Gmail OTP"
+                  : "Company-Verified Technician Onboarding"
                 : "Sign in to your FixItPro account"}
             </p>
           </div>
 
-          <div className="auth-role-tabs">
-            <button
-              type="button"
-              className={authRole === "client" ? "active" : ""}
-              onClick={() => setAuthRole("client")}
-            >
-              👤 Client
-            </button>
-            <button
-              type="button"
-              className={authRole === "servicer" ? "active" : ""}
-              onClick={() => setAuthRole("servicer")}
-            >
-              🛠️ Servicer
-            </button>
-          </div>
-
-          <form onSubmit={handleAuthSubmit} className="booking-form">
-            {isSignup && (
-              <div>
-                <label>
-                  {authRole === "client" ? "Full Name" : "Partner / Technician Name"}
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={authName}
-                  onChange={(e) => setAuthName(e.target.value)}
-                  placeholder="Enter your name"
-                />
-              </div>
-            )}
-
-            <div>
-              <label>Email Address</label>
-              <input
-                type="email"
-                required
-                value={authEmail}
-                onChange={(e) => setAuthEmail(e.target.value)}
-                placeholder="you@gmail.com"
-              />
-            </div>
-
-            <div>
-              <label>Password</label>
-              <input
-                type="password"
-                required
-                value={authPassword}
-                onChange={(e) => setAuthPassword(e.target.value)}
-                placeholder="••••••••"
-              />
-            </div>
-
-            {isSignup && (
-              <div>
-                <label>Primary Mobile Number</label>
-                <input
-                  type="tel"
-                  required
-                  value={authPhone}
-                  onChange={(e) => setAuthPhone(e.target.value)}
-                  placeholder="9876543210"
-                />
-              </div>
-            )}
-
-            {isSignup && (
-              <div
-                style={{
-                  padding: "12px",
-                  borderRadius: "12px",
-                  border: "1px dashed #64748b",
+          {!isForgotPassword && (
+            <div className="auth-role-tabs">
+              <button
+                type="button"
+                className={authRole === "client" ? "active" : ""}
+                onClick={() => {
+                  setAuthRole("client");
+                  resetAuthHelpers();
                 }}
               >
-                <label style={{ marginBottom: "8px" }}>
-                  Verify Account via OTP:
-                </label>
-                <div style={{ display: "flex", gap: "8px", marginBottom: "10px" }}>
-                  <button
-                    type="button"
-                    className={`filter-btn ${otpChannel === "email" ? "active" : ""}`}
-                    onClick={() => {
-                      setOtpChannel("email");
-                      setOtpSent(false);
-                      setIsOtpVerified(false);
-                    }}
-                    style={{ flex: 1, padding: "7px" }}
-                  >
-                    📧 Email OTP
-                  </button>
-                  <button
-                    type="button"
-                    className={`filter-btn ${otpChannel === "mobile" ? "active" : ""}`}
-                    onClick={() => {
-                      setOtpChannel("mobile");
-                      setOtpSent(false);
-                      setIsOtpVerified(false);
-                    }}
-                    style={{ flex: 1, padding: "7px" }}
-                  >
-                    📱 Mobile OTP
-                  </button>
+                👤 Client
+              </button>
+              <button
+                type="button"
+                className={authRole === "servicer" ? "active" : ""}
+                onClick={() => {
+                  setAuthRole("servicer");
+                  resetAuthHelpers();
+                }}
+              >
+                🛠️ Servicer
+              </button>
+            </div>
+          )}
+
+          {authBannerMsg && (
+            <div
+              style={{
+                padding: "10px 12px",
+                borderRadius: "10px",
+                marginBottom: "12px",
+                fontSize: "13px",
+                fontWeight: 600,
+                background: authBannerMsg.startsWith("✅")
+                  ? "rgba(16, 185, 129, 0.15)"
+                  : "rgba(245, 158, 11, 0.15)",
+                border: authBannerMsg.startsWith("✅")
+                  ? "1px solid #10b981"
+                  : "1px solid #f59e0b",
+                color: authBannerMsg.startsWith("✅") ? "#34d399" : "#fbbf24",
+              }}
+            >
+              {authBannerMsg}
+            </div>
+          )}
+
+          {isForgotPassword ? (
+            <form onSubmit={handleResetPasswordSubmit} className="booking-form">
+              <div>
+                <label>Registered Gmail Address</label>
+                <input
+                  type="email"
+                  required
+                  value={authEmail}
+                  onChange={(e) => setAuthEmail(e.target.value)}
+                  placeholder="you@gmail.com"
+                />
+              </div>
+
+              <button
+                type="button"
+                className="book-btn"
+                onClick={handleSendOtp}
+                disabled={otpLoading}
+                style={{ width: "100%" }}
+              >
+                {otpLoading ? "Sending OTP..." : "📧 Send Reset OTP to Gmail"}
+              </button>
+
+              {otpStatusMsg && (
+                <p
+                  style={{
+                    fontSize: "12.5px",
+                    fontWeight: 700,
+                    color: otpStatusMsg.startsWith("❌") ? "#f87171" : "#34d399",
+                  }}
+                >
+                  {otpStatusMsg}
+                </p>
+              )}
+
+              <div>
+                <label>Enter 4-Digit Gmail OTP</label>
+                <input
+                  type="text"
+                  maxLength="4"
+                  required
+                  value={enteredOtp}
+                  onChange={(e) => setEnteredOtp(e.target.value)}
+                  placeholder="1234"
+                />
+              </div>
+
+              <div>
+                <label>New Password</label>
+                <input
+                  type="password"
+                  required
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Enter new password"
+                />
+              </div>
+
+              <button type="submit" className="confirm-btn" disabled={authLoading}>
+                {authLoading ? "Updating..." : "Update Password & Sign In"}
+              </button>
+
+              <p className="auth-switch-text">
+                Remembered password?{" "}
+                <span
+                  onClick={() => {
+                    setIsForgotPassword(false);
+                    resetAuthHelpers();
+                  }}
+                >
+                  Back to Sign In
+                </span>
+              </p>
+            </form>
+          ) : (
+            <>
+              <form onSubmit={handleAuthSubmit} className="booking-form">
+                {isSignup && (
+                  <div>
+                    <label>
+                      {authRole === "client"
+                        ? "Full Name"
+                        : "Partner / Technician Name"}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={authName}
+                      onChange={(e) => setAuthName(e.target.value)}
+                      placeholder="Enter your name"
+                    />
+                  </div>
+                )}
+
+                <div>
+                  <label>Gmail Address</label>
+                  <input
+                    type="email"
+                    required
+                    value={authEmail}
+                    onChange={(e) => setAuthEmail(e.target.value)}
+                    placeholder="you@gmail.com"
+                  />
                 </div>
 
-                {!isOtpVerified ? (
-                  <>
-                    <button
-                      type="button"
-                      className="book-btn"
-                      onClick={handleSendOtp}
-                      disabled={otpLoading}
-                      style={{ width: "100%", marginBottom: "8px" }}
-                    >
-                      {otpLoading
-                        ? "Sending OTP..."
-                        : `Send OTP to ${
-                            otpChannel === "email" ? "Gmail Inbox" : "Mobile"
-                          }`}
-                    </button>
+                <div>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                    }}
+                  >
+                    <label>Password</label>
+                    {!isSignup && (
+                      <span
+                        onClick={() => {
+                          setIsForgotPassword(true);
+                          resetAuthHelpers();
+                        }}
+                        style={{
+                          fontSize: "12px",
+                          color: "#38bdf8",
+                          cursor: "pointer",
+                          fontWeight: 700,
+                        }}
+                      >
+                        Forgot Password?
+                      </span>
+                    )}
+                  </div>
+                  <input
+                    type="password"
+                    required
+                    value={authPassword}
+                    onChange={(e) => setAuthPassword(e.target.value)}
+                    placeholder="••••••••"
+                  />
+                </div>
 
-                    {otpSent && (
+                {isSignup && (
+                  <div>
+                    <label>Primary Mobile Number</label>
+                    <input
+                      type="tel"
+                      required
+                      value={authPhone}
+                      onChange={(e) => setAuthPhone(e.target.value)}
+                      placeholder="9876543210"
+                    />
+                  </div>
+                )}
+
+                {isSignup && (
+                  <div
+                    style={{
+                      padding: "12px",
+                      borderRadius: "12px",
+                      border: "1px dashed #64748b",
+                    }}
+                  >
+                    <label style={{ marginBottom: "8px", display: "block" }}>
+                      Verify Account via Gmail OTP (Works on Laptop &amp; Mobile):
+                    </label>
+
+                    {!isOtpVerified ? (
+                      <>
+                        <button
+                          type="button"
+                          className="book-btn"
+                          onClick={handleSendOtp}
+                          disabled={otpLoading}
+                          style={{ width: "100%", marginBottom: "8px" }}
+                        >
+                          {otpLoading
+                            ? "Sending OTP to Gmail..."
+                            : "📧 Send OTP to Gmail Inbox"}
+                        </button>
+
+                        {otpSent && (
+                          <div style={{ display: "flex", gap: "8px" }}>
+                            <input
+                              type="text"
+                              maxLength="4"
+                              value={enteredOtp}
+                              onChange={(e) => setEnteredOtp(e.target.value)}
+                              placeholder="Enter 4-digit OTP"
+                            />
+                            <button
+                              type="button"
+                              className="confirm-btn"
+                              onClick={handleVerifyOtp}
+                              style={{ width: "auto", padding: "0 16px" }}
+                            >
+                              Verify
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    ) : null}
+
+                    {otpStatusMsg && (
+                      <p
+                        style={{
+                          fontSize: "12.5px",
+                          fontWeight: 700,
+                          marginTop: "6px",
+                          color: otpStatusMsg.startsWith("❌")
+                            ? "#f87171"
+                            : "#10b981",
+                        }}
+                      >
+                        {otpStatusMsg}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {isSignup && authRole === "client" && (
+                  <>
+                    <div>
+                      <label>Additional Phone Number (Optional)</label>
+                      <input
+                        type="tel"
+                        value={authAltPhone}
+                        onChange={(e) => setAuthAltPhone(e.target.value)}
+                        placeholder="Backup contact number"
+                      />
+                    </div>
+                    <div>
+                      <label>Home Address</label>
+                      <textarea
+                        rows="2"
+                        required
+                        value={authAddress}
+                        onChange={(e) => setAuthAddress(e.target.value)}
+                        placeholder="Door No, Street, City"
+                      />
+                    </div>
+                  </>
+                )}
+
+                {isSignup && authRole === "servicer" && (
+                  <>
+                    <div
+                      style={{
+                        padding: "12px",
+                        borderRadius: "12px",
+                        border: "1px solid #334155",
+                        background: "rgba(15, 23, 42, 0.7)",
+                      }}
+                    >
+                      <label style={{ marginBottom: "6px", display: "block" }}>
+                        🏢 Company-Issued Verification ID *
+                      </label>
                       <div style={{ display: "flex", gap: "8px" }}>
                         <input
                           type="text"
-                          maxLength="4"
-                          value={enteredOtp}
-                          onChange={(e) => setEnteredOtp(e.target.value)}
-                          placeholder="4-digit OTP"
+                          required
+                          value={authCompanyId}
+                          onChange={(e) => {
+                            setAuthCompanyId(e.target.value);
+                            setIsCompanyVerified(false);
+                          }}
+                          placeholder="e.g., FIX-EMP-101"
                         />
                         <button
                           type="button"
-                          className="confirm-btn"
-                          onClick={handleVerifyOtp}
-                          style={{ width: "auto", padding: "0 16px" }}
+                          className="book-btn"
+                          onClick={handleVerifyCompanyId}
+                          style={{ whiteSpace: "nowrap" }}
                         >
-                          Verify
+                          Verify ID
                         </button>
                       </div>
-                    )}
+                      {companyStatusMsg && (
+                        <p
+                          style={{
+                            fontSize: "12px",
+                            fontWeight: 700,
+                            marginTop: "6px",
+                            color: isCompanyVerified ? "#34d399" : "#f87171",
+                          }}
+                        >
+                          {companyStatusMsg}
+                        </p>
+                      )}
+                    </div>
+
+                    <div>
+                      <label>Service Skill</label>
+                      <select
+                        className="status-select"
+                        style={{ width: "100%", padding: "11px" }}
+                        value={authSkill}
+                        onChange={(e) => setAuthSkill(e.target.value)}
+                      >
+                        <option value="Electrician">⚡ Electrician</option>
+                        <option value="Plumber">🚰 Plumber</option>
+                        <option value="AC Repair">❄️ AC Repair</option>
+                        <option value="Cleaning">🧹 Deep Cleaning</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label>Daily Working Availability (From — To) *</label>
+                      <div
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns: "1fr 1fr",
+                          gap: "10px",
+                        }}
+                      >
+                        <div>
+                          <small style={{ color: "#94a3b8" }}>From Time</small>
+                          <input
+                            type="time"
+                            required
+                            value={authAvailFrom}
+                            onChange={(e) => setAuthAvailFrom(e.target.value)}
+                          />
+                        </div>
+                        <div>
+                          <small style={{ color: "#94a3b8" }}>To Time</small>
+                          <input
+                            type="time"
+                            required
+                            value={authAvailTo}
+                            onChange={(e) => setAuthAvailTo(e.target.value)}
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label>Work Experience</label>
+                      <input
+                        type="text"
+                        required
+                        value={authExperience}
+                        onChange={(e) => setAuthExperience(e.target.value)}
+                        placeholder="e.g., 4 Years"
+                      />
+                    </div>
+                    <div>
+                      <label>Service Zone / City</label>
+                      <input
+                        type="text"
+                        required
+                        value={authServiceArea}
+                        onChange={(e) => setAuthServiceArea(e.target.value)}
+                        placeholder="e.g., Anna Nagar, Chennai"
+                      />
+                    </div>
+                    <div>
+                      <label>
+                        Upload Official Company Certificate (JPG / PNG / PDF Only) *
+                      </label>
+                      <input
+                        type="file"
+                        accept=".jpg,.jpeg,.png,.webp,.pdf"
+                        required
+                        onChange={handleSkillProofChange}
+                      />
+                      {skillProofName && (
+                        <small style={{ color: "#34d399", fontWeight: 700 }}>
+                          ✅ Verified File Ready: {skillProofName}
+                        </small>
+                      )}
+                    </div>
                   </>
-                ) : null}
-
-                {otpStatusMsg && (
-                  <p
-                    style={{
-                      fontSize: "12.5px",
-                      fontWeight: 700,
-                      marginTop: "6px",
-                      color: isOtpVerified ? "#10b981" : "#f59e0b",
-                    }}
-                  >
-                    {otpStatusMsg}
-                  </p>
                 )}
-              </div>
-            )}
 
-            {isSignup && authRole === "client" && (
-              <>
-                <div>
-                  <label>Additional Phone Number (Optional)</label>
-                  <input
-                    type="tel"
-                    value={authAltPhone}
-                    onChange={(e) => setAuthAltPhone(e.target.value)}
-                    placeholder="Backup contact number"
-                  />
-                </div>
-                <div>
-                  <label>Home Address</label>
-                  <textarea
-                    rows="2"
-                    required
-                    value={authAddress}
-                    onChange={(e) => setAuthAddress(e.target.value)}
-                    placeholder="Door No, Street, City"
-                  />
-                </div>
-              </>
-            )}
+                <button
+                  type="submit"
+                  className="confirm-btn"
+                  disabled={authLoading}
+                >
+                  {authLoading
+                    ? "Please wait..."
+                    : isSignup
+                    ? authRole === "client"
+                      ? "Create Client Account"
+                      : "Verify & Register Partner"
+                    : `Sign In as ${
+                        authRole === "client" ? "Client" : "Servicer"
+                      }`}
+                </button>
+              </form>
 
-            {isSignup && authRole === "servicer" && (
-              <>
-                <div>
-                  <label>Service Skill</label>
-                  <select
-                    className="status-select"
-                    style={{ width: "100%", padding: "11px" }}
-                    value={authSkill}
-                    onChange={(e) => setAuthSkill(e.target.value)}
-                  >
-                    <option value="Electrician">⚡ Electrician</option>
-                    <option value="Plumber">🚰 Plumber</option>
-                    <option value="AC Repair">❄️ AC Repair</option>
-                    <option value="Cleaning">🧹 Deep Cleaning</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label>Daily Working Availability (From — To) *</label>
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
-                    <div>
-                      <small style={{ color: "#94a3b8" }}>From Time</small>
-                      <input
-                        type="time"
-                        required
-                        value={authAvailFrom}
-                        onChange={(e) => setAuthAvailFrom(e.target.value)}
-                      />
-                    </div>
-                    <div>
-                      <small style={{ color: "#94a3b8" }}>To Time</small>
-                      <input
-                        type="time"
-                        required
-                        value={authAvailTo}
-                        onChange={(e) => setAuthAvailTo(e.target.value)}
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div>
-                  <label>Work Experience</label>
-                  <input
-                    type="text"
-                    required
-                    value={authExperience}
-                    onChange={(e) => setAuthExperience(e.target.value)}
-                    placeholder="e.g., 4 Years"
-                  />
-                </div>
-                <div>
-                  <label>Service Zone / City</label>
-                  <input
-                    type="text"
-                    required
-                    value={authServiceArea}
-                    onChange={(e) => setAuthServiceArea(e.target.value)}
-                    placeholder="e.g., Anna Nagar, Chennai"
-                  />
-                </div>
-                <div>
-                  <label>Upload Skill Proof (Certificate / Work Photo) *</label>
-                  <input
-                    type="file"
-                    accept="image/*,.pdf"
-                    required
-                    onChange={(e) => handleSkillProofChange(e.target.files[0])}
-                  />
-                </div>
-              </>
-            )}
-
-            <button type="submit" className="confirm-btn">
-              {isSignup
-                ? authRole === "client"
-                  ? "Create Client Account"
-                  : "Verify & Register Partner"
-                : `Sign In as ${authRole === "client" ? "Client" : "Servicer"}`}
-            </button>
-          </form>
-
-          <div className="demo-login-box">
-            <p>Instant Demo Access:</p>
-            <div className="demo-btns">
-              <button type="button" onClick={() => handleDemoLogin("client")}>
-                Demo Client
-              </button>
-              <button type="button" onClick={() => handleDemoLogin("servicer")}>
-                Demo Servicer
-              </button>
-            </div>
-          </div>
-
-          <p className="auth-switch-text">
-            {isSignup ? "Already have an account?" : "New to FixItPro?"}{" "}
-            <span onClick={() => setIsSignup(!isSignup)}>
-              {isSignup ? "Sign In" : "Create Account"}
-            </span>
-          </p>
+              <p className="auth-switch-text">
+                {isSignup ? "Already have an account?" : "New to FixItPro?"}{" "}
+                <span
+                  onClick={() => {
+                    setIsSignup(!isSignup);
+                    resetAuthHelpers();
+                  }}
+                >
+                  {isSignup ? "Sign In" : "Create Account"}
+                </span>
+              </p>
+            </>
+          )}
         </div>
       </div>
     );
   }
 
-  // ================= 2. MAIN LOGGED-IN APP =================
   const categories = ["All", "Electrician", "Plumber", "AC Repair", "Cleaning"];
   const filteredServices =
     selectedCategory === "All"
       ? services
       : services.filter((s) => s.category === selectedCategory);
 
-  const totalEarnings = bookings
+  const myClientBookings = bookings.filter(
+    (b) => b.customerEmail?.toLowerCase() === user.email?.toLowerCase()
+  );
+
+  const myServicerBookings = bookings.filter(
+    (b) => b.assignedServicer?.toLowerCase() === user.name?.toLowerCase()
+  );
+
+  const totalEarnings = myServicerBookings
     .filter((b) => b.status === "Completed")
     .reduce((sum, b) => sum + (b.price || 0), 0);
 
@@ -1004,7 +1363,7 @@ function App() {
                 className={activeTab === "bookings" ? "active" : ""}
                 onClick={() => setActiveTab("bookings")}
               >
-                My Bookings ({bookings.length})
+                My Bookings ({myClientBookings.length})
               </button>
             </>
           ) : (
@@ -1013,7 +1372,7 @@ function App() {
                 className={activeTab === "workspace" ? "active" : ""}
                 onClick={() => setActiveTab("workspace")}
               >
-                Customer Jobs ({bookings.length})
+                Customer Jobs ({myServicerBookings.length})
               </button>
               <button
                 className={activeTab === "my-services" ? "active" : ""}
@@ -1049,7 +1408,6 @@ function App() {
       </nav>
 
       <main className="main-content">
-        {/* CLIENT SERVICES (SHOWS SERVICER DESCRIPTION + ESTIMATED COST RANGE) */}
         {user.role === "client" && activeTab === "services" && (
           <>
             <div className="hero-banner">
@@ -1082,7 +1440,9 @@ function App() {
                 const activeLocksCount = bookings.filter(
                   (b) =>
                     b.assignedServicer === service.servicerName &&
-                    b.status !== "Completed"
+                    b.status !== "Completed" &&
+                    b.status !== "Cancelled" &&
+                    b.status !== "Rejected"
                 ).length;
 
                 return (
@@ -1109,7 +1469,6 @@ function App() {
 
                     <h3>{service.title}</h3>
 
-                    {/* SERVICER DESCRIPTION BOX */}
                     <div
                       style={{
                         background: "#090d16",
@@ -1169,7 +1528,9 @@ function App() {
                         <span className="price-tag" style={{ fontSize: "18px" }}>
                           ₹{service.minCost} – ₹{service.maxCost}
                         </span>
-                        <span className="duration-tag">⏱ {service.duration}</span>
+                        <span className="duration-tag">
+                          ⏱ {service.duration}
+                        </span>
                       </div>
                       <button
                         className="book-btn"
@@ -1185,17 +1546,17 @@ function App() {
           </>
         )}
 
-        {/* CLIENT BOOKINGS */}
         {user.role === "client" && activeTab === "bookings" && (
           <div className="bookings-section">
-            <h2>Client Dashboard — My Bookings & Bills</h2>
-            {bookings.length === 0 ? (
+            <h2>Client Dashboard — My Bookings, Bills & Payments</h2>
+            {myClientBookings.length === 0 ? (
               <p className="empty-msg">
-                No bookings yet. Go to Book Services and schedule your first slot!
+                No bookings yet. Go to Book Services and schedule your first
+                slot!
               </p>
             ) : (
               <div className="bookings-list">
-                {bookings.map((b) => (
+                {myClientBookings.map((b) => (
                   <div key={b.id} className="booking-card">
                     <div>
                       <span
@@ -1216,13 +1577,17 @@ function App() {
                       <p>📍 {b.address}</p>
                       {b.estimatedRange && (
                         <p>
-                          📊 Estimated Range: <strong>{b.estimatedRange}</strong>
+                          📊 Estimated Range:{" "}
+                          <strong>{b.estimatedRange}</strong>
                         </p>
                       )}
                       {b.issueNotes && <p>📝 Issue: {b.issueNotes}</p>}
 
                       {b.price > 0 ? (
-                        <div className="proof-box" style={{ marginTop: "12px" }}>
+                        <div
+                          className="proof-box"
+                          style={{ marginTop: "12px" }}
+                        >
                           <p className="proof-label">🧾 Final Service Bill:</p>
                           {b.workSummary && (
                             <p style={{ fontSize: "13px", marginTop: "4px" }}>
@@ -1230,13 +1595,13 @@ function App() {
                             </p>
                           )}
                           <p style={{ fontSize: "13px", marginTop: "4px" }}>
-                            • Service / Labour Charge:{" "}
+                            - Service / Labour Charge:{" "}
                             <strong>₹{b.serviceCharge}</strong>
                           </p>
                           {b.materials && b.materials.length > 0 && (
                             <div style={{ marginTop: "6px" }}>
                               <p style={{ fontSize: "13px", fontWeight: 700 }}>
-                                • Spare Parts / Items Purchased:
+                                - Spare Parts / Items Purchased:
                               </p>
                               {b.materials.map((m) => (
                                 <p
@@ -1264,6 +1629,66 @@ function App() {
                           >
                             Total Payable: ₹{b.price}
                           </p>
+
+                          <div style={{ marginTop: "10px" }}>
+                            {b.paymentStatus === "PAID" ? (
+                              <div
+                                style={{
+                                  padding: "8px 12px",
+                                  borderRadius: "8px",
+                                  background: "rgba(16, 185, 129, 0.16)",
+                                  border: "1px solid #10b981",
+                                  color: "#34d399",
+                                  fontWeight: 800,
+                                  fontSize: "13px",
+                                }}
+                              >
+                                ✅ PAID via {b.paymentMethod || "UPI"} — Thank You!
+                              </div>
+                            ) : b.paymentStatus === "CASH_PENDING" ? (
+                              <div
+                                style={{
+                                  padding: "8px 12px",
+                                  borderRadius: "8px",
+                                  background: "rgba(245, 158, 11, 0.16)",
+                                  border: "1px solid #f59e0b",
+                                  color: "#fbbf24",
+                                  fontWeight: 700,
+                                  fontSize: "13px",
+                                }}
+                              >
+                                💵 Hand Cash Selected — Waiting for {b.assignedServicer} to confirm cash receipt.
+                              </div>
+                            ) : (
+                              <div
+                                style={{
+                                  display: "flex",
+                                  gap: "10px",
+                                  flexWrap: "wrap",
+                                  marginTop: "6px",
+                                }}
+                              >
+                                <button
+                                  type="button"
+                                  className="confirm-btn"
+                                  style={{ width: "auto", padding: "8px 14px" }}
+                                  onClick={() => setUpiModalBooking(b)}
+                                >
+                                  📱 Pay ₹{b.price} via UPI (QR)
+                                </button>
+                                <button
+                                  type="button"
+                                  className="book-btn"
+                                  style={{ padding: "8px 14px" }}
+                                  onClick={() =>
+                                    handlePaymentAction(b.id, "CASH", "CASH_PENDING")
+                                  }
+                                >
+                                  💵 Pay by Hand Cash
+                                </button>
+                              </div>
+                            )}
+                          </div>
                         </div>
                       ) : (
                         <p
@@ -1280,7 +1705,7 @@ function App() {
 
                       {b.proofImageUrl && (
                         <div className="proof-box">
-                          <p className="proof-label">✅ Work Proof Photo:</p>
+                          <p className="proof-label">✅ Official Work Proof:</p>
                           <img
                             src={b.proofImageUrl}
                             alt="Work Proof"
@@ -1313,7 +1738,6 @@ function App() {
           </div>
         )}
 
-        {/* SERVICER WORKSPACE */}
         {user.role === "servicer" && activeTab === "workspace" && (
           <div className="admin-section">
             <div
@@ -1338,23 +1762,32 @@ function App() {
 
             <div className="stats-row">
               <div className="stat-box">
-                <h3>{bookings.length}</h3>
-                <p>Total Jobs</p>
+                <h3>{myServicerBookings.length}</h3>
+                <p>My Assigned Jobs</p>
               </div>
               <div className="stat-box">
                 <h3>
-                  {bookings.filter((b) => b.status !== "Completed").length}
+                  {
+                    myServicerBookings.filter(
+                      (b) =>
+                        b.status !== "Completed" &&
+                        b.status !== "Rejected" &&
+                        b.status !== "Cancelled"
+                    ).length
+                  }
                 </h3>
                 <p>Locked / Active Slots</p>
               </div>
               <div className="stat-box">
                 <h3>₹{totalEarnings}</h3>
-                <p>Total Billed Earnings</p>
+                <p>My Billed Earnings</p>
               </div>
             </div>
 
-            {bookings.length === 0 ? (
-              <p className="empty-msg">No customer bookings yet.</p>
+            {myServicerBookings.length === 0 ? (
+              <p className="empty-msg">
+                No customer bookings assigned to {user.name} yet.
+              </p>
             ) : (
               <table className="admin-table">
                 <thead>
@@ -1362,13 +1795,13 @@ function App() {
                     <th>ID</th>
                     <th>Customer & Issue</th>
                     <th>Service & Est. Range</th>
-                    <th>Status (Unlock on Complete)</th>
-                    <th>1. Work Proof Photo</th>
-                    <th>2. Final Cost & Parts</th>
+                    <th>Status (Accept / Reject / Complete)</th>
+                    <th>1. Official Proof (JPG/PNG/PDF)</th>
+                    <th>2. Final Bill & Payment</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {bookings.map((b) => (
+                  {myServicerBookings.map((b) => (
                     <tr key={b.id}>
                       <td>#{b.id}</td>
                       <td>
@@ -1411,15 +1844,16 @@ function App() {
                           <option value="Completed">
                             Completed (Free Slot)
                           </option>
+                          <option value="Rejected">
+                            Rejected (Free Slot)
+                          </option>
                         </select>
                       </td>
                       <td>
                         <input
                           type="file"
-                          accept="image/*"
-                          onChange={(e) =>
-                            handleProofUpload(b.id, e.target.files[0])
-                          }
+                          accept=".jpg,.jpeg,.png,.webp,.pdf"
+                          onChange={(e) => handleProofUpload(b.id, e)}
                         />
                         {b.proofImageUrl && (
                           <img
@@ -1439,6 +1873,35 @@ function App() {
                             ? `Edit Bill (₹${b.price})`
                             : "🧾 Enter Final Cost & Parts"}
                         </button>
+
+                        {b.price > 0 && (
+                          <div style={{ marginTop: "6px" }}>
+                            {b.paymentStatus === "PAID" ? (
+                              <small style={{ color: "#34d399", fontWeight: 800 }}>
+                                ✅ Paid ({b.paymentMethod})
+                              </small>
+                            ) : b.paymentStatus === "CASH_PENDING" ? (
+                              <button
+                                type="button"
+                                className="confirm-btn"
+                                style={{
+                                  padding: "5px 10px",
+                                  fontSize: "12px",
+                                  marginTop: "4px",
+                                }}
+                                onClick={() =>
+                                  handlePaymentAction(b.id, "CASH", "PAID")
+                                }
+                              >
+                                💵 Confirm Cash Received
+                              </button>
+                            ) : (
+                              <small style={{ color: "#fbbf24" }}>
+                                ⏳ Awaiting Client Payment
+                              </small>
+                            )}
+                          </div>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -1448,10 +1911,11 @@ function App() {
           </div>
         )}
 
-        {/* SERVICER POST SERVICE WITH COST RANGE & DESCRIPTION */}
         {user.role === "servicer" && activeTab === "my-services" && (
           <div className="admin-section">
-            <h2>Post New Service (Set Estimated Cost Range &amp; Description)</h2>
+            <h2>
+              Post New Service (Set Estimated Cost Range &amp; Description)
+            </h2>
             <div className="profile-card" style={{ maxWidth: "680px" }}>
               <form onSubmit={handleAddService} className="booking-form">
                 <div>
@@ -1499,10 +1963,9 @@ function App() {
                   </div>
                 </div>
 
-                {/* ESTIMATED COST RANGE (MIN TO MAX) */}
                 <div>
                   <label>
-                    Estimated Cost Range (Evalo Agum — Min ₹ to Max ₹) *
+                    Estimated Cost Range (Min ₹ to Max ₹) *
                   </label>
                   <div
                     style={{
@@ -1512,7 +1975,9 @@ function App() {
                     }}
                   >
                     <div>
-                      <small style={{ color: "#94a3b8" }}>Minimum Cost (₹)</small>
+                      <small style={{ color: "#94a3b8" }}>
+                        Minimum Cost (₹)
+                      </small>
                       <input
                         type="number"
                         required
@@ -1523,7 +1988,9 @@ function App() {
                       />
                     </div>
                     <div>
-                      <small style={{ color: "#94a3b8" }}>Maximum Cost (₹)</small>
+                      <small style={{ color: "#94a3b8" }}>
+                        Maximum Cost (₹)
+                      </small>
                       <input
                         type="number"
                         required
@@ -1536,7 +2003,6 @@ function App() {
                   </div>
                 </div>
 
-                {/* SERVICER DETAILED DESCRIPTION */}
                 <div>
                   <label>
                     Servicer Description (What work is covered &amp; spare
@@ -1559,7 +2025,6 @@ function App() {
           </div>
         )}
 
-        {/* USER PROFILE PAGE */}
         {activeTab === "profile" && (
           <div className="profile-section">
             <div className="profile-card">
@@ -1572,7 +2037,7 @@ function App() {
                   <span className="category-badge">
                     {user.role === "client"
                       ? "Verified Customer"
-                      : `Verified Partner • ${user.skill || "Technician"}`}
+                      : `Company-Verified Partner (${user.companyId || "FIX-EMP"}) • ${user.skill || "Technician"}`}
                   </span>
                 </div>
               </div>
@@ -1669,11 +2134,11 @@ function App() {
                       />
                     </div>
                     <div>
-                      <label>Verified Skill Proof</label>
+                      <label>Company-Verified Certificate</label>
                       <div className="proof-box" style={{ marginTop: "6px" }}>
                         <p className="proof-label">
                           ✅{" "}
-                          {user.skillProofName || "Skill Certificate Verified"}
+                          {user.skillProofName || "Company Certificate Verified"}
                         </p>
                         {user.skillProofPreview && (
                           <img
@@ -1716,7 +2181,6 @@ function App() {
         )}
       </main>
 
-      {/* CLIENT BOOKING MODAL */}
       {selectedService && (
         <div className="modal-overlay">
           <div className="modal-box">
@@ -1743,7 +2207,9 @@ function App() {
                 Est. Cost Range: ₹{selectedService.minCost} – ₹
                 {selectedService.maxCost}
               </small>
-              <p style={{ fontSize: "12.5px", color: "#cbd5e1", marginTop: "4px" }}>
+              <p
+                style={{ fontSize: "12.5px", color: "#cbd5e1", marginTop: "4px" }}
+              >
                 {selectedService.description}
               </p>
             </div>
@@ -1898,14 +2364,13 @@ function App() {
         </div>
       )}
 
-      {/* SERVICER POST-WORK BILLING & PARTS MODAL */}
       {billingBooking && (
         <div className="modal-overlay">
           <div className="modal-box">
             <div className="modal-header">
               <h3>
-                Final Bill — #{billingBooking.id} ({billingBooking.serviceTitle}
-                )
+                Final Bill — #{billingBooking.id} (
+                {billingBooking.serviceTitle})
               </h3>
               <button
                 className="close-btn"
@@ -1948,7 +2413,9 @@ function App() {
                 }}
               >
                 <label>Things / Spare Parts Bought for Service:</label>
-                <div style={{ display: "flex", gap: "8px", marginBottom: "8px" }}>
+                <div
+                  style={{ display: "flex", gap: "8px", marginBottom: "8px" }}
+                >
                   <input
                     type="text"
                     value={itemName}
@@ -2025,7 +2492,11 @@ function App() {
                   Total Customer Bill (Labour + Parts):
                 </span>
                 <span
-                  style={{ fontSize: "20px", fontWeight: 800, color: "#34d399" }}
+                  style={{
+                    fontSize: "20px",
+                    fontWeight: 800,
+                    color: "#34d399",
+                  }}
                 >
                   ₹{grandTotalBill}
                 </span>
@@ -2033,6 +2504,67 @@ function App() {
 
               <button type="submit" className="confirm-btn">
                 Mark Completed & Free Slot
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {upiModalBooking && (
+        <div className="modal-overlay">
+          <div className="modal-box" style={{ maxWidth: "420px", textAlign: "center" }}>
+            <div className="modal-header">
+              <h3>📱 Scan & Pay via UPI</h3>
+              <button
+                className="close-btn"
+                onClick={() => setUpiModalBooking(null)}
+              >
+                ✕
+              </button>
+            </div>
+
+            <p style={{ fontSize: "13.5px", color: "#cbd5e1", marginBottom: "10px" }}>
+              Service: <strong>{upiModalBooking.serviceTitle}</strong> (Partner:{" "}
+              <strong>{upiModalBooking.assignedServicer}</strong>)
+            </p>
+
+            <div
+              style={{
+                background: "#ffffff",
+                padding: "14px",
+                borderRadius: "12px",
+                display: "inline-block",
+                marginBottom: "12px",
+              }}
+            >
+              <img
+                src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(
+                  `upi://pay?pa=fixitpro@upi&pn=FixItPro&am=${upiModalBooking.price}&cu=INR`
+                )}`}
+                alt="UPI QR Code"
+                style={{ width: "180px", height: "180px", display: "block" }}
+              />
+            </div>
+
+            <p style={{ fontSize: "18px", fontWeight: 800, color: "#34d399", marginBottom: "4px" }}>
+              Amount: ₹{upiModalBooking.price}
+            </p>
+            <p style={{ fontSize: "12.5px", color: "#94a3b8", marginBottom: "14px" }}>
+              UPI ID: <strong>fixitpro@upi</strong> (GPay / PhonePe / Paytm)
+            </p>
+
+            <form onSubmit={handleConfirmUpiPayment} className="booking-form">
+              <div style={{ textAlign: "left" }}>
+                <label>UPI Reference / Transaction ID (Optional)</label>
+                <input
+                  type="text"
+                  value={upiTxnRef}
+                  onChange={(e) => setUpiTxnRef(e.target.value)}
+                  placeholder="e.g., 432198765432"
+                />
+              </div>
+              <button type="submit" className="confirm-btn">
+                ✅ I Have Completed UPI Payment
               </button>
             </form>
           </div>
