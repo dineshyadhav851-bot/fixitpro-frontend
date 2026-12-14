@@ -177,6 +177,39 @@ function App() {
   const [skillProofPreview, setSkillProofPreview] = useState("");
   const [skillProofName, setSkillProofName] = useState("");
 
+  // Master Admin State
+  const [adminUsers, setAdminUsers] = useState([]);
+  const [issuedCompanyIds, setIssuedCompanyIds] = useState({});
+  const [newGenCompanyId, setNewGenCompanyId] = useState("");
+  const [newGenAssignedTo, setNewGenAssignedTo] = useState("");
+  const [adminNewName, setAdminNewName] = useState("");
+  const [adminNewEmail, setAdminNewEmail] = useState("");
+  const [adminNewPhone, setAdminNewPhone] = useState("");
+  const [adminNewRole, setAdminNewRole] = useState("CLIENT");
+  const [adminToast, setAdminToast] = useState("");
+
+  // Complaints & Worker Warnings State
+  const [complaints, setComplaints] = useState(() => {
+    const saved = localStorage.getItem("fixitpro_complaints");
+    return saved ? JSON.parse(saved) : [];
+  });
+  const [workerWarnings, setWorkerWarnings] = useState(() => {
+    const saved = localStorage.getItem("fixitpro_warnings");
+    return saved ? JSON.parse(saved) : {};
+  });
+
+  // Client Complaint & Feedback Inputs
+  const [complaintModalBooking, setComplaintModalBooking] = useState(null);
+  const [complaintCategory, setComplaintCategory] = useState("Late Arrival / No Show");
+  const [complaintDesc, setComplaintDesc] = useState("");
+  const [feedbackInputs, setFeedbackInputs] = useState({});
+
+  // Admin Action Modal on Complaint
+  const [activeComplaintAction, setActiveComplaintAction] = useState(null);
+  const [adminActionType, setAdminActionType] = useState("WARNING");
+  const [adminActionNote, setAdminActionNote] = useState("");
+  const [reassignServicerName, setReassignServicerName] = useState("");
+
   const [newSvcTitle, setNewSvcTitle] = useState("");
   const [newSvcCategory, setNewSvcCategory] = useState("Electrician");
   const [newSvcDesc, setNewSvcDesc] = useState("");
@@ -187,7 +220,9 @@ function App() {
   const [activeTab, setActiveTab] = useState(() => {
     const savedUser = localStorage.getItem("fixitpro_user");
     if (savedUser) {
-      return JSON.parse(savedUser).role === "servicer" ? "workspace" : "services";
+      const r = JSON.parse(savedUser).role;
+      if (r === "admin") return "admin-work-dashboard";
+      return r === "servicer" ? "workspace" : "services";
     }
     return "services";
   });
@@ -227,25 +262,61 @@ function App() {
     localStorage.setItem("fixitpro_bookings", JSON.stringify(updated));
   };
 
-  useEffect(() => {
-    const loadBookings = async () => {
-      try {
-        const res = await fetch(BOOKING_API);
-        if (res.ok) {
-          const data = await res.json();
-          if (data && data.length > 0) {
-            const normalized = data.map((b) => ({
+  const syncComplaints = (updated) => {
+    setComplaints(updated);
+    localStorage.setItem("fixitpro_complaints", JSON.stringify(updated));
+  };
+
+  const syncWarnings = (updated) => {
+    setWorkerWarnings(updated);
+    localStorage.setItem("fixitpro_warnings", JSON.stringify(updated));
+  };
+
+  const fetchBookingsData = async () => {
+    try {
+      const res = await fetch(BOOKING_API);
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.length > 0) {
+          const localMap = new Map(bookings.map((b) => [b.id, b]));
+          const normalized = data.map((b) => {
+            const localMatch = localMap.get(b.id) || {};
+            return {
+              ...localMatch,
               ...b,
+              feedbackText: b.feedbackText || localMatch.feedbackText || "",
               materials: b.materialsJson ? JSON.parse(b.materialsJson) : b.materials || [],
-            }));
-            setBookings(normalized);
-            localStorage.setItem("fixitpro_bookings", JSON.stringify(normalized));
-          }
+            };
+          });
+          setBookings(normalized);
+          localStorage.setItem("fixitpro_bookings", JSON.stringify(normalized));
         }
-      } catch (err) {}
-    };
-    loadBookings();
-  }, []);
+      }
+    } catch (err) {}
+  };
+
+  const fetchAdminData = async () => {
+    try {
+      const res = await fetch(`${AUTH_API}/admin/overview`);
+      if (res.ok) {
+        const data = await res.json();
+        setAdminUsers(data.users || []);
+        setIssuedCompanyIds(data.issuedCompanyIds || {});
+      }
+    } catch (err) {}
+  };
+
+  useEffect(() => {
+    fetchBookingsData();
+    if (user?.role === "admin") {
+      fetchAdminData();
+    }
+  }, [user]);
+
+  const showAdminNotice = (msg) => {
+    setAdminToast(msg);
+    setTimeout(() => setAdminToast(""), 4000);
+  };
 
   const resetAuthHelpers = () => {
     setAuthBannerMsg("");
@@ -381,7 +452,11 @@ function App() {
   const completeLoginSession = (loggedUserObj) => {
     localStorage.setItem("fixitpro_user", JSON.stringify(loggedUserObj));
     setUser(loggedUserObj);
-    setActiveTab(loggedUserObj.role === "servicer" ? "workspace" : "services");
+    if (loggedUserObj.role === "admin") {
+      setActiveTab("admin-work-dashboard");
+    } else {
+      setActiveTab(loggedUserObj.role === "servicer" ? "workspace" : "services");
+    }
   };
 
   const handleAuthSubmit = async (e) => {
@@ -402,6 +477,11 @@ function App() {
         const data = await res.json();
 
         if (data.success) {
+          const detectedRole =
+            authRole === "admin" || data.user.role === "ADMIN"
+              ? "admin"
+              : authRole;
+
           const loggedUser = {
             id: data.user.id,
             name: data.user.name || authEmail.split("@")[0],
@@ -409,8 +489,8 @@ function App() {
             phone: data.user.phone || "9876543210",
             altPhone: "",
             address: "12, Anna Nagar, Chennai",
-            role: authRole,
-            ...(authRole === "servicer"
+            role: detectedRole,
+            ...(detectedRole === "servicer"
               ? {
                   skill: authSkill || "AC Repair",
                   experience: "4 Years",
@@ -420,14 +500,14 @@ function App() {
               : {}),
           };
           completeLoginSession(loggedUser);
-        } else if (data.accountNotFound) {
+        } else if (data.accountNotFound && authRole !== "admin") {
           setIsSignup(true);
           setAuthBannerMsg(
             "⚠️ No account found with this email! Please verify your Gmail OTP below to create a new account."
           );
         } else {
           setAuthBannerMsg(
-            "❌ " + (data.message || "Incorrect password! Click Forgot Password to reset.")
+            "❌ " + (data.message || "Incorrect credentials!")
           );
         }
       } catch (err) {
@@ -536,6 +616,209 @@ function App() {
       completeLoginSession(loggedServicer);
     }
     setAuthLoading(false);
+  };
+
+  // ================= CLIENT COMPLAINT & FEEDBACK HANDLERS =================
+  const handleRaiseComplaintSubmit = (e) => {
+    e.preventDefault();
+    if (!complaintModalBooking || !complaintDesc.trim()) return;
+
+    const newComplaint = {
+      id: `CMP-${Date.now().toString().slice(-4)}`,
+      bookingId: complaintModalBooking.id,
+      serviceTitle: complaintModalBooking.serviceTitle,
+      workerName: complaintModalBooking.assignedServicer || "Karthik",
+      customerName: user.name,
+      customerEmail: user.email,
+      category: complaintCategory,
+      description: complaintDesc.trim(),
+      status: "OPEN",
+      adminActionTaken: "",
+      adminResolutionNote: "",
+      createdAt: new Date().toLocaleString("en-IN"),
+    };
+
+    syncComplaints([newComplaint, ...complaints]);
+    setComplaintModalBooking(null);
+    setComplaintDesc("");
+    alert("🚨 Complaint submitted to Master Admin! You can track Admin action on your booking card.");
+  };
+
+  const handleSaveClientFeedback = (bookingId) => {
+    const text = (feedbackInputs[bookingId] || "").trim();
+    if (!text) {
+      alert("Please write your feedback comment first!");
+      return;
+    }
+    const updated = bookings.map((b) =>
+      b.id === bookingId ? { ...b, feedbackText: text } : b
+    );
+    syncBookings(updated);
+    alert("✅ Thank you! Your feedback has been shared with the Admin & Service team.");
+  };
+
+  // ================= ADMIN HANDLERS =================
+  const handleAdminGenerateCompanyId = async (e) => {
+    e.preventDefault();
+    try {
+      const res = await fetch(`${AUTH_API}/admin/generate-company-id`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          companyId: newGenCompanyId,
+          assignedTo: newGenAssignedTo,
+        }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setIssuedCompanyIds(data.issuedCompanyIds);
+        setNewGenCompanyId("");
+        setNewGenAssignedTo("");
+        showAdminNotice(data.message);
+      }
+    } catch (err) {}
+  };
+
+  const handleAdminRevokeId = async (code) => {
+    try {
+      const res = await fetch(`${AUTH_API}/admin/company-id/${code}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (data.success) {
+        setIssuedCompanyIds(data.issuedCompanyIds);
+        showAdminNotice(data.message);
+      }
+    } catch (err) {}
+  };
+
+  const handleAdminAddUser = async (e) => {
+    e.preventDefault();
+    try {
+      const res = await fetch(`${AUTH_API}/admin/add-user`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: adminNewName,
+          email: adminNewEmail,
+          phone: adminNewPhone,
+          role: adminNewRole,
+        }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setAdminNewName("");
+        setAdminNewEmail("");
+        setAdminNewPhone("");
+        fetchAdminData();
+        showAdminNotice(data.message);
+      } else {
+        alert(data.message);
+      }
+    } catch (err) {}
+  };
+
+  const handleAdminToggleBlock = async (email) => {
+    try {
+      const res = await fetch(`${AUTH_API}/admin/toggle-block`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        fetchAdminData();
+        showAdminNotice(data.message);
+      }
+    } catch (err) {}
+  };
+
+  const handleAdminServicerStatus = async (email, status) => {
+    try {
+      const res = await fetch(`${AUTH_API}/admin/servicer-status`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, status }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        fetchAdminData();
+        showAdminNotice(data.message);
+      }
+    } catch (err) {}
+  };
+
+  const handleAdminDeleteUser = async (id) => {
+    if (!window.confirm("Are you sure you want to remove this user?")) return;
+    try {
+      const res = await fetch(`${AUTH_API}/admin/user/${id}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (data.success) {
+        fetchAdminData();
+        showAdminNotice(data.message);
+      }
+    } catch (err) {}
+  };
+
+  const handleExecuteAdminComplaintAction = async (e) => {
+    e.preventDefault();
+    if (!activeComplaintAction) return;
+
+    const worker = activeComplaintAction.workerName;
+    const key = worker.toLowerCase();
+    let actionSummary = "";
+
+    if (adminActionType === "WARNING") {
+      const msg = `[Complaint #${activeComplaintAction.id}] ${adminActionNote || activeComplaintAction.category}`;
+      const updatedWarnings = {
+        ...workerWarnings,
+        [key]: [...(workerWarnings[key] || []), msg],
+      };
+      syncWarnings(updatedWarnings);
+      actionSummary = `⚠️ Official Warning Issued to ${worker}`;
+      try {
+        await fetch(`${AUTH_API}/admin/warn-worker`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ workerName: worker, reason: msg }),
+        });
+      } catch (err) {}
+    } else if (adminActionType === "REASSIGN" && reassignServicerName) {
+      const updatedBookings = bookings.map((b) =>
+        b.id === activeComplaintAction.bookingId
+          ? { ...b, assignedServicer: reassignServicerName, status: "Accepted" }
+          : b
+      );
+      syncBookings(updatedBookings);
+      actionSummary = `🔄 Job Reassigned from ${worker} to ${reassignServicerName}`;
+    } else if (adminActionType === "SUSPEND") {
+      const matchedUser = adminUsers.find(
+        (u) => u.name?.toLowerCase() === worker.toLowerCase()
+      );
+      if (matchedUser) {
+        await handleAdminToggleBlock(matchedUser.email);
+      }
+      actionSummary = `🚫 Worker ${worker} Suspended / Blocked by Admin`;
+    } else {
+      actionSummary = `✅ Complaint Investigated & Closed by Admin`;
+    }
+
+    const updatedComplaints = complaints.map((c) =>
+      c.id === activeComplaintAction.id
+        ? {
+            ...c,
+            status: "RESOLVED",
+            adminActionTaken: actionSummary,
+            adminResolutionNote: adminActionNote || "Action executed by Master Admin.",
+          }
+        : c
+    );
+    syncComplaints(updatedComplaints);
+    setActiveComplaintAction(null);
+    setAdminActionNote("");
+    showAdminNotice(`${actionSummary} — Complaint #${activeComplaintAction.id} Resolved!`);
   };
 
   const handleLogout = () => {
@@ -853,7 +1136,7 @@ function App() {
   if (!user) {
     return (
       <div className="auth-wrapper">
-        <div className="auth-card">
+        <div className="auth-card" style={{ maxWidth: isSignup ? "600px" : "470px" }}>
           <div className="auth-brand">
             <h1>
               FixIt<span>Pro</span>
@@ -861,16 +1144,21 @@ function App() {
             <p>
               {isForgotPassword
                 ? "Reset Password via Gmail OTP"
+                : authRole === "admin"
+                ? "Master Admin Control Portal"
                 : isSignup
                 ? authRole === "client"
-                  ? "Register Client Account with Gmail OTP"
+                  ? "Create Your Client Account"
                   : "Company-Verified Technician Onboarding"
                 : "Sign in to your FixItPro account"}
             </p>
           </div>
 
           {!isForgotPassword && (
-            <div className="auth-role-tabs">
+            <div
+              className="auth-role-tabs"
+              style={{ gridTemplateColumns: "1fr 1fr 1fr" }}
+            >
               <button
                 type="button"
                 className={authRole === "client" ? "active" : ""}
@@ -891,15 +1179,28 @@ function App() {
               >
                 🛠️ Servicer
               </button>
+              <button
+                type="button"
+                className={authRole === "admin" ? "active" : ""}
+                onClick={() => {
+                  setAuthRole("admin");
+                  setIsSignup(false);
+                  setAuthEmail("admin@fixitpro.com");
+                  setAuthPassword("admin123");
+                  resetAuthHelpers();
+                }}
+              >
+                👑 Admin
+              </button>
             </div>
           )}
 
           {authBannerMsg && (
             <div
               style={{
-                padding: "10px 12px",
-                borderRadius: "10px",
-                marginBottom: "12px",
+                padding: "11px 14px",
+                borderRadius: "12px",
+                marginBottom: "14px",
                 fontSize: "13px",
                 fontWeight: 600,
                 background: authBannerMsg.startsWith("✅")
@@ -919,24 +1220,24 @@ function App() {
             <form onSubmit={handleResetPasswordSubmit} className="booking-form">
               <div>
                 <label>Registered Gmail Address</label>
-                <input
-                  type="email"
-                  required
-                  value={authEmail}
-                  onChange={(e) => setAuthEmail(e.target.value)}
-                  placeholder="you@gmail.com"
-                />
+                <div className="inline-verify-row">
+                  <input
+                    type="email"
+                    required
+                    value={authEmail}
+                    onChange={(e) => setAuthEmail(e.target.value)}
+                    placeholder="you@gmail.com"
+                  />
+                  <button
+                    type="button"
+                    className="verify-action-btn"
+                    onClick={handleSendOtp}
+                    disabled={otpLoading}
+                  >
+                    {otpLoading ? "Sending..." : "Send OTP"}
+                  </button>
+                </div>
               </div>
-
-              <button
-                type="button"
-                className="book-btn"
-                onClick={handleSendOtp}
-                disabled={otpLoading}
-                style={{ width: "100%" }}
-              >
-                {otpLoading ? "Sending OTP..." : "📧 Send Reset OTP to Gmail"}
-              </button>
 
               {otpStatusMsg && (
                 <p
@@ -950,27 +1251,28 @@ function App() {
                 </p>
               )}
 
-              <div>
-                <label>Enter 4-Digit Gmail OTP</label>
-                <input
-                  type="text"
-                  maxLength="4"
-                  required
-                  value={enteredOtp}
-                  onChange={(e) => setEnteredOtp(e.target.value)}
-                  placeholder="1234"
-                />
-              </div>
-
-              <div>
-                <label>New Password</label>
-                <input
-                  type="password"
-                  required
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="Enter new password"
-                />
+              <div className="form-grid-2">
+                <div>
+                  <label>4-Digit Gmail OTP</label>
+                  <input
+                    type="text"
+                    maxLength="4"
+                    required
+                    value={enteredOtp}
+                    onChange={(e) => setEnteredOtp(e.target.value)}
+                    placeholder="1234"
+                  />
+                </div>
+                <div>
+                  <label>New Password</label>
+                  <input
+                    type="password"
+                    required
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="••••••••"
+                  />
+                </div>
               </div>
 
               <button type="submit" className="confirm-btn" disabled={authLoading}>
@@ -992,139 +1294,144 @@ function App() {
           ) : (
             <>
               <form onSubmit={handleAuthSubmit} className="booking-form">
-                {isSignup && (
-                  <div>
-                    <label>
-                      {authRole === "client"
-                        ? "Full Name"
-                        : "Partner / Technician Name"}
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={authName}
-                      onChange={(e) => setAuthName(e.target.value)}
-                      placeholder="Enter your name"
-                    />
-                  </div>
+                {isSignup && authRole !== "admin" && (
+                  <>
+                    <div className="section-divider-label">1. Account & Contact Details</div>
+                    <div className="form-grid-2">
+                      <div>
+                        <label>
+                          {authRole === "client" ? "Full Name *" : "Technician Name *"}
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={authName}
+                          onChange={(e) => setAuthName(e.target.value)}
+                          placeholder="e.g., Dinesh Yadhav"
+                        />
+                      </div>
+                      <div>
+                        <label>Primary Mobile Number *</label>
+                        <input
+                          type="tel"
+                          required
+                          value={authPhone}
+                          onChange={(e) => setAuthPhone(e.target.value)}
+                          placeholder="9876543210"
+                        />
+                      </div>
+                    </div>
+                  </>
                 )}
 
-                <div>
-                  <label>Gmail Address</label>
-                  <input
-                    type="email"
-                    required
-                    value={authEmail}
-                    onChange={(e) => setAuthEmail(e.target.value)}
-                    placeholder="you@gmail.com"
-                  />
-                </div>
-
-                <div>
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                    }}
-                  >
-                    <label>Password</label>
-                    {!isSignup && (
-                      <span
-                        onClick={() => {
-                          setIsForgotPassword(true);
-                          resetAuthHelpers();
-                        }}
-                        style={{
-                          fontSize: "12px",
-                          color: "#38bdf8",
-                          cursor: "pointer",
-                          fontWeight: 700,
-                        }}
-                      >
-                        Forgot Password?
-                      </span>
-                    )}
-                  </div>
-                  <input
-                    type="password"
-                    required
-                    value={authPassword}
-                    onChange={(e) => setAuthPassword(e.target.value)}
-                    placeholder="••••••••"
-                  />
-                </div>
-
-                {isSignup && (
+                <div className={isSignup ? "form-grid-2" : ""}>
                   <div>
-                    <label>Primary Mobile Number</label>
+                    <label>{authRole === "admin" ? "Admin Email *" : "Gmail Address *"}</label>
                     <input
-                      type="tel"
+                      type="email"
                       required
-                      value={authPhone}
-                      onChange={(e) => setAuthPhone(e.target.value)}
-                      placeholder="9876543210"
+                      value={authEmail}
+                      onChange={(e) => setAuthEmail(e.target.value)}
+                      placeholder={authRole === "admin" ? "admin@fixitpro.com" : "you@gmail.com"}
                     />
                   </div>
+
+                  <div>
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                      }}
+                    >
+                      <label>Password *</label>
+                      {!isSignup && authRole !== "admin" && (
+                        <span
+                          onClick={() => {
+                            setIsForgotPassword(true);
+                            resetAuthHelpers();
+                          }}
+                          style={{
+                            fontSize: "12px",
+                            color: "#38bdf8",
+                            cursor: "pointer",
+                            fontWeight: 700,
+                            marginBottom: "7px",
+                          }}
+                        >
+                          Forgot Password?
+                        </span>
+                      )}
+                    </div>
+                    <input
+                      type="password"
+                      required
+                      value={authPassword}
+                      onChange={(e) => setAuthPassword(e.target.value)}
+                      placeholder="••••••••"
+                    />
+                  </div>
+                </div>
+
+                {authRole === "admin" && (
+                  <p style={{ fontSize: "12px", color: "#34d399", fontWeight: 600 }}>
+                    🔑 Master Admin Login: <strong>admin@fixitpro.com</strong> / <strong>admin123</strong>
+                  </p>
                 )}
 
-                {isSignup && (
-                  <div
-                    style={{
-                      padding: "12px",
-                      borderRadius: "12px",
-                      border: "1px dashed #64748b",
-                    }}
-                  >
-                    <label style={{ marginBottom: "8px", display: "block" }}>
-                      Verify Account via Gmail OTP (Works on Laptop &amp; Mobile):
-                    </label>
-
-                    {!isOtpVerified ? (
-                      <>
+                {isSignup && authRole !== "admin" && (
+                  <div className="verify-card-box">
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        flexWrap: "wrap",
+                        gap: "8px",
+                      }}
+                    >
+                      <label style={{ marginBottom: 0 }}>
+                        📧 Gmail OTP Verification *
+                      </label>
+                      {!isOtpVerified && (
                         <button
                           type="button"
                           className="book-btn"
                           onClick={handleSendOtp}
                           disabled={otpLoading}
-                          style={{ width: "100%", marginBottom: "8px" }}
+                          style={{ padding: "7px 14px", fontSize: "12.5px" }}
                         >
-                          {otpLoading
-                            ? "Sending OTP to Gmail..."
-                            : "📧 Send OTP to Gmail Inbox"}
+                          {otpLoading ? "Sending..." : otpSent ? "Resend OTP" : "Send OTP"}
                         </button>
+                      )}
+                    </div>
 
-                        {otpSent && (
-                          <div style={{ display: "flex", gap: "8px" }}>
-                            <input
-                              type="text"
-                              maxLength="4"
-                              value={enteredOtp}
-                              onChange={(e) => setEnteredOtp(e.target.value)}
-                              placeholder="Enter 4-digit OTP"
-                            />
-                            <button
-                              type="button"
-                              className="confirm-btn"
-                              onClick={handleVerifyOtp}
-                              style={{ width: "auto", padding: "0 16px" }}
-                            >
-                              Verify
-                            </button>
-                          </div>
-                        )}
-                      </>
-                    ) : null}
+                    {!isOtpVerified && otpSent && (
+                      <div className="inline-verify-row" style={{ marginTop: "10px" }}>
+                        <input
+                          type="text"
+                          maxLength="4"
+                          value={enteredOtp}
+                          onChange={(e) => setEnteredOtp(e.target.value)}
+                          placeholder="Enter 4-digit OTP"
+                        />
+                        <button
+                          type="button"
+                          className="verify-action-btn"
+                          onClick={handleVerifyOtp}
+                        >
+                          Verify OTP
+                        </button>
+                      </div>
+                    )}
 
                     {otpStatusMsg && (
                       <p
                         style={{
                           fontSize: "12.5px",
                           fontWeight: 700,
-                          marginTop: "6px",
-                          color: otpStatusMsg.startsWith("❌")
-                            ? "#f87171"
-                            : "#10b981",
+                          marginTop: "8px",
+                          color: otpStatusMsg.startsWith("❌") ? "#f87171" : "#34d399",
                         }}
                       >
                         {otpStatusMsg}
@@ -1134,43 +1441,38 @@ function App() {
                 )}
 
                 {isSignup && authRole === "client" && (
-                  <>
+                  <div className="form-grid-2">
                     <div>
-                      <label>Additional Phone Number (Optional)</label>
+                      <label>Backup Mobile (Optional)</label>
                       <input
                         type="tel"
                         value={authAltPhone}
                         onChange={(e) => setAuthAltPhone(e.target.value)}
-                        placeholder="Backup contact number"
+                        placeholder="Alternate number"
                       />
                     </div>
                     <div>
-                      <label>Home Address</label>
-                      <textarea
-                        rows="2"
+                      <label>Home Address *</label>
+                      <input
+                        type="text"
                         required
                         value={authAddress}
                         onChange={(e) => setAuthAddress(e.target.value)}
                         placeholder="Door No, Street, City"
                       />
                     </div>
-                  </>
+                  </div>
                 )}
 
                 {isSignup && authRole === "servicer" && (
                   <>
-                    <div
-                      style={{
-                        padding: "12px",
-                        borderRadius: "12px",
-                        border: "1px solid #334155",
-                        background: "rgba(15, 23, 42, 0.7)",
-                      }}
-                    >
-                      <label style={{ marginBottom: "6px", display: "block" }}>
-                        🏢 Company-Issued Verification ID *
-                      </label>
-                      <div style={{ display: "flex", gap: "8px" }}>
+                    <div className="section-divider-label">
+                      2. Company Verification & Work Profile
+                    </div>
+
+                    <div className="verify-card-box" style={{ borderStyle: "solid" }}>
+                      <label>🏢 Company-Issued Verification ID *</label>
+                      <div className="inline-verify-row">
                         <input
                           type="text"
                           required
@@ -1179,13 +1481,12 @@ function App() {
                             setAuthCompanyId(e.target.value);
                             setIsCompanyVerified(false);
                           }}
-                          placeholder="e.g., FIX-EMP-101"
+                          placeholder="Enter Admin-Issued ID (e.g., FIX-EMP-101)"
                         />
                         <button
                           type="button"
-                          className="book-btn"
+                          className="verify-action-btn"
                           onClick={handleVerifyCompanyId}
-                          style={{ whiteSpace: "nowrap" }}
                         >
                           Verify ID
                         </button>
@@ -1193,9 +1494,9 @@ function App() {
                       {companyStatusMsg && (
                         <p
                           style={{
-                            fontSize: "12px",
+                            fontSize: "12.5px",
                             fontWeight: 700,
-                            marginTop: "6px",
+                            marginTop: "8px",
                             color: isCompanyVerified ? "#34d399" : "#f87171",
                           }}
                         >
@@ -1204,63 +1505,55 @@ function App() {
                       )}
                     </div>
 
-                    <div>
-                      <label>Service Skill</label>
-                      <select
-                        className="status-select"
-                        style={{ width: "100%", padding: "11px" }}
-                        value={authSkill}
-                        onChange={(e) => setAuthSkill(e.target.value)}
-                      >
-                        <option value="Electrician">⚡ Electrician</option>
-                        <option value="Plumber">🚰 Plumber</option>
-                        <option value="AC Repair">❄️ AC Repair</option>
-                        <option value="Cleaning">🧹 Deep Cleaning</option>
-                      </select>
+                    <div className="form-grid-2">
+                      <div>
+                        <label>Service Skill *</label>
+                        <select
+                          value={authSkill}
+                          onChange={(e) => setAuthSkill(e.target.value)}
+                        >
+                          <option value="Electrician">⚡ Electrician</option>
+                          <option value="Plumber">🚰 Plumber</option>
+                          <option value="AC Repair">❄️ AC Repair</option>
+                          <option value="Cleaning">🧹 Deep Cleaning</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label>Work Experience *</label>
+                        <input
+                          type="text"
+                          required
+                          value={authExperience}
+                          onChange={(e) => setAuthExperience(e.target.value)}
+                          placeholder="e.g., 4 Years"
+                        />
+                      </div>
                     </div>
 
-                    <div>
-                      <label>Daily Working Availability (From — To) *</label>
-                      <div
-                        style={{
-                          display: "grid",
-                          gridTemplateColumns: "1fr 1fr",
-                          gap: "10px",
-                        }}
-                      >
-                        <div>
-                          <small style={{ color: "#94a3b8" }}>From Time</small>
-                          <input
-                            type="time"
-                            required
-                            value={authAvailFrom}
-                            onChange={(e) => setAuthAvailFrom(e.target.value)}
-                          />
-                        </div>
-                        <div>
-                          <small style={{ color: "#94a3b8" }}>To Time</small>
-                          <input
-                            type="time"
-                            required
-                            value={authAvailTo}
-                            onChange={(e) => setAuthAvailTo(e.target.value)}
-                          />
-                        </div>
+                    <div className="form-grid-2">
+                      <div>
+                        <label>Available From *</label>
+                        <input
+                          type="time"
+                          required
+                          value={authAvailFrom}
+                          onChange={(e) => setAuthAvailFrom(e.target.value)}
+                        />
+                      </div>
+                      <div>
+                        <label>Available To *</label>
+                        <input
+                          type="time"
+                          required
+                          value={authAvailTo}
+                          onChange={(e) => setAuthAvailTo(e.target.value)}
+                        />
                       </div>
                     </div>
 
                     <div>
-                      <label>Work Experience</label>
-                      <input
-                        type="text"
-                        required
-                        value={authExperience}
-                        onChange={(e) => setAuthExperience(e.target.value)}
-                        placeholder="e.g., 4 Years"
-                      />
-                    </div>
-                    <div>
-                      <label>Service Zone / City</label>
+                      <label>Service Zone / City *</label>
                       <input
                         type="text"
                         required
@@ -1269,21 +1562,31 @@ function App() {
                         placeholder="e.g., Anna Nagar, Chennai"
                       />
                     </div>
+
                     <div>
-                      <label>
-                        Upload Official Company Certificate (JPG / PNG / PDF Only) *
+                      <label>Official Company Certificate (JPG / PNG / PDF) *</label>
+                      <label className="file-upload-zone">
+                        <input
+                          type="file"
+                          accept=".jpg,.jpeg,.png,.webp,.pdf"
+                          required
+                          onChange={handleSkillProofChange}
+                        />
+                        {skillProofName ? (
+                          <span style={{ color: "#34d399", fontWeight: 700, fontSize: "13px" }}>
+                            ✅ {skillProofName} (Click to change)
+                          </span>
+                        ) : (
+                          <>
+                            <span style={{ fontSize: "13.5px", fontWeight: 700, color: "#cbd5e1" }}>
+                              📄 Click to Upload Company ID / Certificate
+                            </span>
+                            <small style={{ color: "#94a3b8", fontSize: "11.5px" }}>
+                              Supports JPG, PNG, WEBP, or PDF
+                            </small>
+                          </>
+                        )}
                       </label>
-                      <input
-                        type="file"
-                        accept=".jpg,.jpeg,.png,.webp,.pdf"
-                        required
-                        onChange={handleSkillProofChange}
-                      />
-                      {skillProofName && (
-                        <small style={{ color: "#34d399", fontWeight: 700 }}>
-                          ✅ Verified File Ready: {skillProofName}
-                        </small>
-                      )}
                     </div>
                   </>
                 )}
@@ -1295,6 +1598,8 @@ function App() {
                 >
                   {authLoading
                     ? "Please wait..."
+                    : authRole === "admin"
+                    ? "Access Master Admin Dashboard"
                     : isSignup
                     ? authRole === "client"
                       ? "Create Client Account"
@@ -1305,17 +1610,19 @@ function App() {
                 </button>
               </form>
 
-              <p className="auth-switch-text">
-                {isSignup ? "Already have an account?" : "New to FixItPro?"}{" "}
-                <span
-                  onClick={() => {
-                    setIsSignup(!isSignup);
-                    resetAuthHelpers();
-                  }}
-                >
-                  {isSignup ? "Sign In" : "Create Account"}
-                </span>
-              </p>
+              {authRole !== "admin" && (
+                <p className="auth-switch-text">
+                  {isSignup ? "Already have an account?" : "New to FixItPro?"}{" "}
+                  <span
+                    onClick={() => {
+                      setIsSignup(!isSignup);
+                      resetAuthHelpers();
+                    }}
+                  >
+                    {isSignup ? "Sign In" : "Create Account"}
+                  </span>
+                </p>
+              )}
             </>
           )}
         </div>
@@ -1337,9 +1644,20 @@ function App() {
     (b) => b.assignedServicer?.toLowerCase() === user.name?.toLowerCase()
   );
 
+  const myWorkerWarnings = workerWarnings[user.name?.toLowerCase()] || [];
+
   const totalEarnings = myServicerBookings
     .filter((b) => b.status === "Completed")
     .reduce((sum, b) => sum + (b.price || 0), 0);
+
+  const totalPlatformRevenue = bookings
+    .filter((b) => b.status === "Completed")
+    .reduce((sum, b) => sum + (b.price || 0), 0);
+
+  const openComplaintsCount = complaints.filter((c) => c.status === "OPEN").length;
+  const ratedBookings = bookings.filter((b) => b.rating > 0 || b.feedbackText);
+  const clientUsersList = adminUsers.filter((u) => u.role === "CLIENT");
+  const servicerUsersList = adminUsers.filter((u) => u.role === "SERVICER");
 
   return (
     <div className="app-wrapper">
@@ -1351,7 +1669,50 @@ function App() {
         </div>
 
         <div className="nav-links">
-          {user.role === "client" ? (
+          {user.role === "admin" ? (
+            <>
+              <button
+                className={activeTab === "admin-work-dashboard" ? "active" : ""}
+                onClick={() => {
+                  setActiveTab("admin-work-dashboard");
+                  fetchBookingsData();
+                  fetchAdminData();
+                }}
+              >
+                📊 Work Dashboard ({bookings.length})
+              </button>
+              <button
+                className={activeTab === "admin-complaints" ? "active" : ""}
+                onClick={() => setActiveTab("admin-complaints")}
+              >
+                🚨 Complaints & Actions ({openComplaintsCount})
+              </button>
+              <button
+                className={activeTab === "admin-feedback" ? "active" : ""}
+                onClick={() => setActiveTab("admin-feedback")}
+              >
+                ⭐ Customer Feedback ({ratedBookings.length})
+              </button>
+              <button
+                className={activeTab === "admin-servicers" ? "active" : ""}
+                onClick={() => {
+                  setActiveTab("admin-servicers");
+                  fetchAdminData();
+                }}
+              >
+                🛠️ Workers & IDs
+              </button>
+              <button
+                className={activeTab === "admin-clients" ? "active" : ""}
+                onClick={() => {
+                  setActiveTab("admin-clients");
+                  fetchAdminData();
+                }}
+              >
+                👥 Clients
+              </button>
+            </>
+          ) : user.role === "client" ? (
             <>
               <button
                 className={activeTab === "services" ? "active" : ""}
@@ -1408,6 +1769,503 @@ function App() {
       </nav>
 
       <main className="main-content">
+        {adminToast && <div className="profile-toast">{adminToast}</div>}
+
+        {/* ================= 1. ADMIN WORK DASHBOARD ================= */}
+        {user.role === "admin" && activeTab === "admin-work-dashboard" && (
+          <div className="admin-section">
+            <div className="hero-banner">
+              <h1>Admin Live Work Dashboard 📊</h1>
+              <p>
+                Monitor live job execution handled by technicians, verify uploaded work proofs, track revenue, and intervene during disputes.
+              </p>
+            </div>
+
+            <div className="stats-row">
+              <div className="stat-box">
+                <h3>{bookings.filter((b) => b.status === "Pending").length}</h3>
+                <p>Pending Jobs</p>
+              </div>
+              <div className="stat-box">
+                <h3>
+                  {bookings.filter((b) => b.status === "Accepted" || b.status === "In Progress").length}
+                </h3>
+                <p>Active / In-Progress Work</p>
+              </div>
+              <div className="stat-box">
+                <h3>{bookings.filter((b) => b.status === "Completed").length}</h3>
+                <p>Completed Jobs</p>
+              </div>
+              <div className="stat-box">
+                <h3 style={{ color: openComplaintsCount > 0 ? "#f87171" : "#34d399" }}>
+                  {openComplaintsCount}
+                </h3>
+                <p>Open Worker Complaints</p>
+              </div>
+              <div className="stat-box">
+                <h3>₹{totalPlatformRevenue}</h3>
+                <p>Total Billed Revenue</p>
+              </div>
+            </div>
+
+            <h2>Live Work Execution & Proof Verification Table</h2>
+            {bookings.length === 0 ? (
+              <p className="empty-msg">No work orders on the platform yet.</p>
+            ) : (
+              <table className="admin-table">
+                <thead>
+                  <tr>
+                    <th>Job ID</th>
+                    <th>Client & Address</th>
+                    <th>Assigned Worker</th>
+                    <th>Service & Schedule</th>
+                    <th>Work Proof</th>
+                    <th>Bill & Payment</th>
+                    <th>Live Work Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {bookings.map((b) => (
+                    <tr key={b.id}>
+                      <td>#{b.id}</td>
+                      <td>
+                        <strong>{b.customerName}</strong>
+                        <br />
+                        <small>{b.customerPhone}</small>
+                        <br />
+                        <small style={{ color: "#94a3b8" }}>{b.address}</small>
+                      </td>
+                      <td>
+                        <strong>🛠️ {b.assignedServicer}</strong>
+                        <br />
+                        <span className="category-badge">{b.category}</span>
+                      </td>
+                      <td>
+                        <strong>{b.serviceTitle}</strong>
+                        <br />
+                        <small>{b.bookingDate} • {b.timeSlot}</small>
+                        {b.workSummary && (
+                          <>
+                            <br />
+                            <small style={{ color: "#34d399" }}>Done: {b.workSummary}</small>
+                          </>
+                        )}
+                      </td>
+                      <td>
+                        {b.proofImageUrl ? (
+                          <a href={b.proofImageUrl} target="_blank" rel="noreferrer">
+                            <img src={b.proofImageUrl} alt="Proof" className="thumb-img" />
+                          </a>
+                        ) : (
+                          <small style={{ color: "#64748b" }}>No proof yet</small>
+                        )}
+                      </td>
+                      <td>
+                        <strong>{b.price > 0 ? `₹${b.price}` : b.estimatedRange}</strong>
+                        <br />
+                        <small style={{ color: b.paymentStatus === "PAID" ? "#34d399" : "#fbbf24" }}>
+                          {b.paymentStatus || "UNPAID"}
+                        </small>
+                      </td>
+                      <td>
+                        <span
+                          className={`status-badge ${b.status
+                            .toLowerCase()
+                            .replace(" ", "-")}`}
+                        >
+                          {b.status}
+                        </span>
+                        {b.status !== "Completed" && b.status !== "Cancelled" && (
+                          <div style={{ marginTop: "6px" }}>
+                            <button
+                              type="button"
+                              className="logout-btn"
+                              style={{ padding: "4px 10px", fontSize: "11.5px" }}
+                              onClick={() => handleStatusChange(b.id, "Cancelled")}
+                            >
+                              Force Cancel
+                            </button>
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        )}
+
+        {/* ================= 2. ADMIN COMPLAINTS & WORKER ACTION CENTER ================= */}
+        {user.role === "admin" && activeTab === "admin-complaints" && (
+          <div className="admin-section">
+            <h2>Customer Complaints & Disciplinary Action on Workers 🚨</h2>
+            <p style={{ color: "#94a3b8", marginBottom: "20px", fontSize: "14px" }}>
+              Review complaints raised by customers against technicians and issue warnings, reassign jobs, or suspend worker accounts.
+            </p>
+
+            {complaints.length === 0 ? (
+              <p className="empty-msg">
+                No customer complaints reported yet. When a client clicks &quot;Report Issue / Raise Complaint&quot; on a booking, it appears here immediately.
+              </p>
+            ) : (
+              <table className="admin-table">
+                <thead>
+                  <tr>
+                    <th>Complaint ID</th>
+                    <th>Client</th>
+                    <th>Reported Worker & Job</th>
+                    <th>Complaint Reason & Details</th>
+                    <th>Status & Action Taken</th>
+                    <th>Admin Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {complaints.map((c) => (
+                    <tr key={c.id}>
+                      <td><strong>{c.id}</strong><br /><small>{c.createdAt}</small></td>
+                      <td>
+                        <strong>{c.customerName}</strong>
+                        <br />
+                        <small>{c.customerEmail}</small>
+                      </td>
+                      <td>
+                        <strong style={{ color: "#fca5a5" }}>🛠️ {c.workerName}</strong>
+                        <br />
+                        <small>Job #{c.bookingId}: {c.serviceTitle}</small>
+                      </td>
+                      <td>
+                        <span className="status-badge" style={{ background: "rgba(239,68,68,0.18)", color: "#fca5a5" }}>
+                          {c.category}
+                        </span>
+                        <p style={{ marginTop: "6px", fontSize: "13px" }}>{c.description}</p>
+                      </td>
+                      <td>
+                        <span className={`status-badge ${c.status === "RESOLVED" ? "completed" : ""}`}>
+                          {c.status}
+                        </span>
+                        {c.adminActionTaken && (
+                          <p style={{ fontSize: "12px", color: "#34d399", marginTop: "6px", fontWeight: 700 }}>
+                            {c.adminActionTaken}
+                          </p>
+                        )}
+                      </td>
+                      <td>
+                        <button
+                          type="button"
+                          className="book-btn"
+                          onClick={() => {
+                            setActiveComplaintAction(c);
+                            setAdminActionType("WARNING");
+                            setAdminActionNote("");
+                            setReassignServicerName(servicersList[0]?.name || "Karthik");
+                          }}
+                        >
+                          ⚖️ Take Action
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        )}
+
+        {/* ================= 3. ADMIN CUSTOMER FEEDBACK & RATINGS ================= */}
+        {user.role === "admin" && activeTab === "admin-feedback" && (
+          <div className="admin-section">
+            <h2>Customer Ratings & Service Feedback Reviews ⭐</h2>
+            {ratedBookings.length === 0 ? (
+              <p className="empty-msg">
+                No customer ratings or written feedback submitted yet.
+              </p>
+            ) : (
+              <div className="bookings-list">
+                {ratedBookings.map((b) => (
+                  <div key={b.id} className="booking-card">
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <span className="category-badge">🛠️ Worker: {b.assignedServicer}</span>
+                      <span style={{ color: "#fbbf24", fontSize: "18px", fontWeight: 800 }}>
+                        {"★".repeat(b.rating || 0)}{"☆".repeat(5 - (b.rating || 0))}
+                      </span>
+                    </div>
+                    <h3>{b.serviceTitle}</h3>
+                    <p>👤 Customer: <strong>{b.customerName}</strong> ({b.customerEmail})</p>
+                    <p>📅 Date: {b.bookingDate}</p>
+                    <div className="proof-box" style={{ marginTop: "10px" }}>
+                      <p className="proof-label">💬 Customer Review:</p>
+                      <p style={{ marginTop: "4px", fontSize: "13.5px" }}>
+                        {b.feedbackText ? `"${b.feedbackText}"` : "Rated service with stars (no text comment)."}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ================= 4. ADMIN WORKERS & COMPANY IDs ================= */}
+        {user.role === "admin" && activeTab === "admin-servicers" && (
+          <div className="admin-section">
+            <h2>Company Verification ID Generator & Technician Access Control</h2>
+
+            <div className="profile-card" style={{ maxWidth: "100%", marginBottom: "24px" }}>
+              <h3 style={{ marginBottom: "14px", color: "#34d399" }}>
+                🏢 Issue New Company Verification ID for Technician Onboarding
+              </h3>
+              <form onSubmit={handleAdminGenerateCompanyId} className="form-grid-2" style={{ alignItems: "end" }}>
+                <div>
+                  <label>Custom ID Code (Leave blank for auto-generate)</label>
+                  <input
+                    type="text"
+                    value={newGenCompanyId}
+                    onChange={(e) => setNewGenCompanyId(e.target.value)}
+                    placeholder="e.g., FIX-EMP-205"
+                  />
+                </div>
+                <div>
+                  <label>Technician Name / Skill Note *</label>
+                  <div className="inline-verify-row">
+                    <input
+                      type="text"
+                      required
+                      value={newGenAssignedTo}
+                      onChange={(e) => setNewGenAssignedTo(e.target.value)}
+                      placeholder="e.g., Ravi (Electrician)"
+                    />
+                    <button type="submit" className="verify-action-btn">
+                      + Issue ID
+                    </button>
+                  </div>
+                </div>
+              </form>
+
+              <div style={{ marginTop: "18px", display: "flex", flexWrap: "wrap", gap: "10px" }}>
+                {Object.entries(issuedCompanyIds).map(([code, note]) => (
+                  <div
+                    key={code}
+                    style={{
+                      background: "#0b1120",
+                      border: "1px solid #334155",
+                      padding: "8px 12px",
+                      borderRadius: "10px",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "10px",
+                      fontSize: "13px",
+                    }}
+                  >
+                    <strong style={{ color: "#34d399" }}>{code}</strong>
+                    <span style={{ color: "#94a3b8" }}>({note})</span>
+                    <button
+                      type="button"
+                      onClick={() => handleAdminRevokeId(code)}
+                      style={{
+                        background: "transparent",
+                        border: "none",
+                        color: "#f87171",
+                        cursor: "pointer",
+                        fontWeight: 800,
+                      }}
+                      title="Revoke ID"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <h2>Registered Technicians Directory ({servicerUsersList.length})</h2>
+            {servicerUsersList.length === 0 ? (
+              <p className="empty-msg">No technicians registered in database yet.</p>
+            ) : (
+              <table className="admin-table">
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Technician Name</th>
+                    <th>Email & Phone</th>
+                    <th>Warnings & Status</th>
+                    <th>Admin Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {servicerUsersList.map((srv) => {
+                    const warnCount = (workerWarnings[srv.name?.toLowerCase()] || []).length;
+                    return (
+                      <tr key={srv.id}>
+                        <td>#{srv.id}</td>
+                        <td><strong>{srv.name}</strong></td>
+                        <td>
+                          {srv.email}
+                          <br />
+                          <small>{srv.phone}</small>
+                        </td>
+                        <td>
+                          <span className={`status-badge ${srv.blocked ? "" : "completed"}`}>
+                            {srv.blocked ? "🚫 Blocked" : `✅ ${srv.approvalStatus || "APPROVED"}`}
+                          </span>
+                          {warnCount > 0 && (
+                            <span
+                              className="status-badge"
+                              style={{ marginLeft: "6px", background: "rgba(239,68,68,0.2)", color: "#fca5a5" }}
+                            >
+                              ⚠️ {warnCount} Warning(s)
+                            </span>
+                          )}
+                        </td>
+                        <td style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                          <button
+                            type="button"
+                            className="book-btn"
+                            style={{ padding: "6px 12px", fontSize: "12px" }}
+                            onClick={() => handleAdminServicerStatus(srv.email, "APPROVED")}
+                          >
+                            Approve
+                          </button>
+                          <button
+                            type="button"
+                            className="logout-btn"
+                            style={{ padding: "6px 12px", fontSize: "12px" }}
+                            onClick={() => handleAdminToggleBlock(srv.email)}
+                          >
+                            {srv.blocked ? "Unblock" : "Block"}
+                          </button>
+                          <button
+                            type="button"
+                            className="logout-btn"
+                            style={{ padding: "6px 12px", fontSize: "12px" }}
+                            onClick={() => handleAdminDeleteUser(srv.id)}
+                          >
+                            Delete
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </div>
+        )}
+
+        {/* ================= 5. ADMIN CLIENTS & SUPPORT ================= */}
+        {user.role === "admin" && activeTab === "admin-clients" && (
+          <div className="admin-section">
+            <h2>Client Directory & Direct Account Onboarding (Support Desk)</h2>
+
+            <div className="profile-card" style={{ maxWidth: "100%", marginBottom: "24px" }}>
+              <h3 style={{ marginBottom: "14px", color: "#34d399" }}>
+                ➕ Manually Register Client / Technician (If User Faces Signup Issue)
+              </h3>
+              <form onSubmit={handleAdminAddUser} className="form-grid-2">
+                <div>
+                  <label>Full Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={adminNewName}
+                    onChange={(e) => setAdminNewName(e.target.value)}
+                    placeholder="Customer / Technician Name"
+                  />
+                </div>
+                <div>
+                  <label>Gmail Address *</label>
+                  <input
+                    type="email"
+                    required
+                    value={adminNewEmail}
+                    onChange={(e) => setAdminNewEmail(e.target.value)}
+                    placeholder="user@gmail.com"
+                  />
+                </div>
+                <div>
+                  <label>Mobile Number *</label>
+                  <input
+                    type="tel"
+                    required
+                    value={adminNewPhone}
+                    onChange={(e) => setAdminNewPhone(e.target.value)}
+                    placeholder="9876543210"
+                  />
+                </div>
+                <div>
+                  <label>Account Role *</label>
+                  <div className="inline-verify-row">
+                    <select
+                      value={adminNewRole}
+                      onChange={(e) => setAdminNewRole(e.target.value)}
+                    >
+                      <option value="CLIENT">👤 Client</option>
+                      <option value="SERVICER">🛠️ Servicer</option>
+                    </select>
+                    <button type="submit" className="verify-action-btn">
+                      Create Account
+                    </button>
+                  </div>
+                </div>
+              </form>
+            </div>
+
+            <h2>All Registered Clients ({clientUsersList.length})</h2>
+            {clientUsersList.length === 0 ? (
+              <p className="empty-msg">No clients registered in database yet.</p>
+            ) : (
+              <table className="admin-table">
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Client Name</th>
+                    <th>Email & Phone</th>
+                    <th>Status</th>
+                    <th>Admin Control</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {clientUsersList.map((cli) => (
+                    <tr key={cli.id}>
+                      <td>#{cli.id}</td>
+                      <td><strong>{cli.name}</strong></td>
+                      <td>
+                        {cli.email}
+                        <br />
+                        <small>{cli.phone}</small>
+                      </td>
+                      <td>
+                        <span className={`status-badge ${cli.blocked ? "" : "completed"}`}>
+                          {cli.blocked ? "🚫 Suspended" : "✅ Active"}
+                        </span>
+                      </td>
+                      <td style={{ display: "flex", gap: "8px" }}>
+                        <button
+                          type="button"
+                          className="logout-btn"
+                          style={{ padding: "6px 12px", fontSize: "12px" }}
+                          onClick={() => handleAdminToggleBlock(cli.email)}
+                        >
+                          {cli.blocked ? "Unblock" : "Block"}
+                        </button>
+                        <button
+                          type="button"
+                          className="logout-btn"
+                          style={{ padding: "6px 12px", fontSize: "12px" }}
+                          onClick={() => handleAdminDeleteUser(cli.id)}
+                        >
+                          Remove
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        )}
+
+        {/* ================= CLIENT PORTAL ================= */}
         {user.role === "client" && activeTab === "services" && (
           <>
             <div className="hero-banner">
@@ -1548,7 +2406,7 @@ function App() {
 
         {user.role === "client" && activeTab === "bookings" && (
           <div className="bookings-section">
-            <h2>Client Dashboard — My Bookings, Bills & Payments</h2>
+            <h2>Client Dashboard — My Bookings, Bills, Feedback & Complaints</h2>
             {myClientBookings.length === 0 ? (
               <p className="empty-msg">
                 No bookings yet. Go to Book Services and schedule your first
@@ -1556,190 +2414,278 @@ function App() {
               </p>
             ) : (
               <div className="bookings-list">
-                {myClientBookings.map((b) => (
-                  <div key={b.id} className="booking-card">
-                    <div>
-                      <span
-                        className={`status-badge ${b.status
-                          .toLowerCase()
-                          .replace(" ", "-")}`}
-                      >
-                        {b.status}
-                      </span>
-                      <h3>{b.serviceTitle}</h3>
-                      <p>
-                        🛠️ Assigned Partner:{" "}
-                        <strong>{b.assignedServicer || "Karthik"}</strong>
-                      </p>
-                      <p>
-                        📅 {b.bookingDate} | ⏰ {b.timeSlot}
-                      </p>
-                      <p>📍 {b.address}</p>
-                      {b.estimatedRange && (
-                        <p>
-                          📊 Estimated Range:{" "}
-                          <strong>{b.estimatedRange}</strong>
-                        </p>
-                      )}
-                      {b.issueNotes && <p>📝 Issue: {b.issueNotes}</p>}
+                {myClientBookings.map((b) => {
+                  const bookingComplaints = complaints.filter((c) => c.bookingId === b.id);
+                  return (
+                    <div key={b.id} className="booking-card">
+                      <div>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+                          <span
+                            className={`status-badge ${b.status
+                              .toLowerCase()
+                              .replace(" ", "-")}`}
+                          >
+                            {b.status}
+                          </span>
+                          <button
+                            type="button"
+                            className="logout-btn"
+                            style={{ padding: "5px 10px", fontSize: "11.5px" }}
+                            onClick={() => setComplaintModalBooking(b)}
+                          >
+                            🚨 Report Issue / Complaint
+                          </button>
+                        </div>
 
-                      {b.price > 0 ? (
-                        <div
-                          className="proof-box"
-                          style={{ marginTop: "12px" }}
-                        >
-                          <p className="proof-label">🧾 Final Service Bill:</p>
-                          {b.workSummary && (
-                            <p style={{ fontSize: "13px", marginTop: "4px" }}>
-                              <strong>Work Done:</strong> {b.workSummary}
-                            </p>
-                          )}
-                          <p style={{ fontSize: "13px", marginTop: "4px" }}>
-                            - Service / Labour Charge:{" "}
-                            <strong>₹{b.serviceCharge}</strong>
+                        <h3>{b.serviceTitle}</h3>
+                        <p>
+                          🛠️ Assigned Partner:{" "}
+                          <strong>{b.assignedServicer || "Karthik"}</strong>
+                        </p>
+                        <p>
+                          📅 {b.bookingDate} | ⏰ {b.timeSlot}
+                        </p>
+                        <p>📍 {b.address}</p>
+                        {b.estimatedRange && (
+                          <p>
+                            📊 Estimated Range:{" "}
+                            <strong>{b.estimatedRange}</strong>
                           </p>
-                          {b.materials && b.materials.length > 0 && (
-                            <div style={{ marginTop: "6px" }}>
-                              <p style={{ fontSize: "13px", fontWeight: 700 }}>
-                                - Spare Parts / Items Purchased:
-                              </p>
-                              {b.materials.map((m) => (
-                                <p
-                                  key={m.id}
-                                  style={{
-                                    fontSize: "12.5px",
-                                    paddingLeft: "10px",
-                                    color: "#cbd5e1",
-                                  }}
-                                >
-                                  - {m.name}: <strong>₹{m.cost}</strong>
-                                </p>
-                              ))}
-                            </div>
-                          )}
-                          <p
+                        )}
+                        {b.issueNotes && <p>📝 Issue: {b.issueNotes}</p>}
+
+                        {bookingComplaints.map((cmp) => (
+                          <div
+                            key={cmp.id}
                             style={{
-                              marginTop: "8px",
-                              paddingTop: "8px",
-                              borderTop: "1px dashed #334155",
-                              fontSize: "15px",
-                              color: "#34d399",
-                              fontWeight: 800,
+                              marginTop: "10px",
+                              padding: "10px 12px",
+                              borderRadius: "10px",
+                              background: "rgba(239, 68, 68, 0.12)",
+                              border: "1px solid rgba(239, 68, 68, 0.35)",
+                              fontSize: "12.5px",
                             }}
                           >
-                            Total Payable: ₹{b.price}
-                          </p>
+                            <strong style={{ color: "#fca5a5" }}>
+                              🚨 Complaint {cmp.id} ({cmp.category}): {cmp.status}
+                            </strong>
+                            <p style={{ marginTop: "4px", fontSize: "12px" }}>{cmp.description}</p>
+                            {cmp.adminActionTaken && (
+                              <p style={{ marginTop: "4px", color: "#34d399", fontWeight: 700, fontSize: "12px" }}>
+                                👑 Admin Response: {cmp.adminActionTaken} — {cmp.adminResolutionNote}
+                              </p>
+                            )}
+                          </div>
+                        ))}
 
-                          <div style={{ marginTop: "10px" }}>
-                            {b.paymentStatus === "PAID" ? (
-                              <div
-                                style={{
-                                  padding: "8px 12px",
-                                  borderRadius: "8px",
-                                  background: "rgba(16, 185, 129, 0.16)",
-                                  border: "1px solid #10b981",
-                                  color: "#34d399",
-                                  fontWeight: 800,
-                                  fontSize: "13px",
-                                }}
-                              >
-                                ✅ PAID via {b.paymentMethod || "UPI"} — Thank You!
+                        {b.price > 0 ? (
+                          <div
+                            className="proof-box"
+                            style={{ marginTop: "12px" }}
+                          >
+                            <p className="proof-label">🧾 Final Service Bill:</p>
+                            {b.workSummary && (
+                              <p style={{ fontSize: "13px", marginTop: "4px" }}>
+                                <strong>Work Done:</strong> {b.workSummary}
+                              </p>
+                            )}
+                            <p style={{ fontSize: "13px", marginTop: "4px" }}>
+                              - Service / Labour Charge:{" "}
+                              <strong>₹{b.serviceCharge}</strong>
+                            </p>
+                            {b.materials && b.materials.length > 0 && (
+                              <div style={{ marginTop: "6px" }}>
+                                <p style={{ fontSize: "13px", fontWeight: 700 }}>
+                                  - Spare Parts / Items Purchased:
+                                </p>
+                                {b.materials.map((m) => (
+                                  <p
+                                    key={m.id}
+                                    style={{
+                                      fontSize: "12.5px",
+                                      paddingLeft: "10px",
+                                      color: "#cbd5e1",
+                                    }}
+                                  >
+                                    - {m.name}: <strong>₹{m.cost}</strong>
+                                  </p>
+                                ))}
                               </div>
-                            ) : b.paymentStatus === "CASH_PENDING" ? (
-                              <div
-                                style={{
-                                  padding: "8px 12px",
-                                  borderRadius: "8px",
-                                  background: "rgba(245, 158, 11, 0.16)",
-                                  border: "1px solid #f59e0b",
-                                  color: "#fbbf24",
-                                  fontWeight: 700,
-                                  fontSize: "13px",
-                                }}
-                              >
-                                💵 Hand Cash Selected — Waiting for {b.assignedServicer} to confirm cash receipt.
-                              </div>
-                            ) : (
-                              <div
-                                style={{
-                                  display: "flex",
-                                  gap: "10px",
-                                  flexWrap: "wrap",
-                                  marginTop: "6px",
-                                }}
-                              >
-                                <button
-                                  type="button"
-                                  className="confirm-btn"
-                                  style={{ width: "auto", padding: "8px 14px" }}
-                                  onClick={() => setUpiModalBooking(b)}
+                            )}
+                            <p
+                              style={{
+                                marginTop: "8px",
+                                paddingTop: "8px",
+                                borderTop: "1px dashed #334155",
+                                fontSize: "15px",
+                                color: "#34d399",
+                                fontWeight: 800,
+                              }}
+                            >
+                              Total Payable: ₹{b.price}
+                            </p>
+
+                            <div style={{ marginTop: "10px" }}>
+                              {b.paymentStatus === "PAID" ? (
+                                <div
+                                  style={{
+                                    padding: "8px 12px",
+                                    borderRadius: "8px",
+                                    background: "rgba(16, 185, 129, 0.16)",
+                                    border: "1px solid #10b981",
+                                    color: "#34d399",
+                                    fontWeight: 800,
+                                    fontSize: "13px",
+                                  }}
                                 >
-                                  📱 Pay ₹{b.price} via UPI (QR)
+                                  ✅ PAID via {b.paymentMethod || "UPI"} — Thank You!
+                                </div>
+                              ) : b.paymentStatus === "CASH_PENDING" ? (
+                                <div
+                                  style={{
+                                    padding: "8px 12px",
+                                    borderRadius: "8px",
+                                    background: "rgba(245, 158, 11, 0.16)",
+                                    border: "1px solid #f59e0b",
+                                    color: "#fbbf24",
+                                    fontWeight: 700,
+                                    fontSize: "13px",
+                                  }}
+                                >
+                                  💵 Hand Cash Selected — Waiting for {b.assignedServicer} to confirm cash receipt.
+                                </div>
+                              ) : (
+                                <div
+                                  style={{
+                                    display: "flex",
+                                    gap: "10px",
+                                    flexWrap: "wrap",
+                                    marginTop: "6px",
+                                  }}
+                                >
+                                  <button
+                                    type="button"
+                                    className="confirm-btn"
+                                    style={{ width: "auto", padding: "8px 14px" }}
+                                    onClick={() => setUpiModalBooking(b)}
+                                  >
+                                    📱 Pay ₹{b.price} via UPI (QR)
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="book-btn"
+                                    style={{ padding: "8px 14px" }}
+                                    onClick={() =>
+                                      handlePaymentAction(b.id, "CASH", "CASH_PENDING")
+                                    }
+                                  >
+                                    💵 Pay by Hand Cash
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        ) : (
+                          <p
+                            style={{
+                              color: "#fbbf24",
+                              fontSize: "13px",
+                              marginTop: "6px",
+                            }}
+                          >
+                            ⏳ Actual final bill within range will be updated
+                            after work completion.
+                          </p>
+                        )}
+
+                        {b.proofImageUrl && (
+                          <div className="proof-box">
+                            <p className="proof-label">✅ Official Work Proof:</p>
+                            <img
+                              src={b.proofImageUrl}
+                              alt="Work Proof"
+                              className="proof-img"
+                            />
+                          </div>
+                        )}
+
+                        {b.status === "Completed" && (
+                          <div className="proof-box" style={{ marginTop: "12px" }}>
+                            <div className="rating-box" style={{ marginTop: 0 }}>
+                              <span>Rate Servicer: </span>
+                              {[1, 2, 3, 4, 5].map((star) => (
+                                <button
+                                  key={star}
+                                  className={`star-btn ${
+                                    (b.rating || 0) >= star ? "active-star" : ""
+                                  }`}
+                                  onClick={() => handleRating(b.id, star)}
+                                >
+                                  ★
                                 </button>
+                              ))}
+                            </div>
+
+                            {b.feedbackText ? (
+                              <p style={{ fontSize: "12.5px", color: "#34d399", marginTop: "6px" }}>
+                                💬 Your Feedback: &quot;{b.feedbackText}&quot;
+                              </p>
+                            ) : (
+                              <div className="inline-verify-row" style={{ marginTop: "8px" }}>
+                                <input
+                                  type="text"
+                                  value={feedbackInputs[b.id] || ""}
+                                  onChange={(e) =>
+                                    setFeedbackInputs({ ...feedbackInputs, [b.id]: e.target.value })
+                                  }
+                                  placeholder="Write service feedback for Admin..."
+                                  style={{ minHeight: "38px", padding: "8px 12px", fontSize: "12.5px" }}
+                                />
                                 <button
                                   type="button"
                                   className="book-btn"
-                                  style={{ padding: "8px 14px" }}
-                                  onClick={() =>
-                                    handlePaymentAction(b.id, "CASH", "CASH_PENDING")
-                                  }
+                                  style={{ padding: "6px 12px", fontSize: "12px" }}
+                                  onClick={() => handleSaveClientFeedback(b.id)}
                                 >
-                                  💵 Pay by Hand Cash
+                                  Send Feedback
                                 </button>
                               </div>
                             )}
                           </div>
-                        </div>
-                      ) : (
-                        <p
-                          style={{
-                            color: "#fbbf24",
-                            fontSize: "13px",
-                            marginTop: "6px",
-                          }}
-                        >
-                          ⏳ Actual final bill within range will be updated
-                          after work completion.
-                        </p>
-                      )}
-
-                      {b.proofImageUrl && (
-                        <div className="proof-box">
-                          <p className="proof-label">✅ Official Work Proof:</p>
-                          <img
-                            src={b.proofImageUrl}
-                            alt="Work Proof"
-                            className="proof-img"
-                          />
-                        </div>
-                      )}
-
-                      {b.status === "Completed" && (
-                        <div className="rating-box">
-                          <span>Rate Servicer: </span>
-                          {[1, 2, 3, 4, 5].map((star) => (
-                            <button
-                              key={star}
-                              className={`star-btn ${
-                                (b.rating || 0) >= star ? "active-star" : ""
-                              }`}
-                              onClick={() => handleRating(b.id, star)}
-                            >
-                              ★
-                            </button>
-                          ))}
-                        </div>
-                      )}
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
         )}
 
+        {/* ================= SERVICER PORTAL ================= */}
         {user.role === "servicer" && activeTab === "workspace" && (
           <div className="admin-section">
+            {myWorkerWarnings.length > 0 && (
+              <div
+                style={{
+                  background: "rgba(239, 68, 68, 0.16)",
+                  border: "1.5px solid #ef4444",
+                  borderRadius: "16px",
+                  padding: "16px 20px",
+                  marginBottom: "20px",
+                }}
+              >
+                <h3 style={{ color: "#fca5a5", fontSize: "16px", marginBottom: "6px" }}>
+                  ⚠️ Official Admin Disciplinary Notice ({myWorkerWarnings.length})
+                </h3>
+                {myWorkerWarnings.map((w, idx) => (
+                  <p key={idx} style={{ fontSize: "13px", color: "#fecaca" }}>
+                    • {w}
+                  </p>
+                ))}
+              </div>
+            )}
+
             <div
               style={{
                 display: "flex",
@@ -1929,13 +2875,7 @@ function App() {
                   />
                 </div>
 
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "1fr 1fr",
-                    gap: "12px",
-                  }}
-                >
+                <div className="form-grid-2">
                   <div>
                     <label>Category *</label>
                     <select
@@ -1967,13 +2907,7 @@ function App() {
                   <label>
                     Estimated Cost Range (Min ₹ to Max ₹) *
                   </label>
-                  <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "1fr 1fr",
-                      gap: "12px",
-                    }}
-                  >
+                  <div className="form-grid-2">
                     <div>
                       <small style={{ color: "#94a3b8" }}>
                         Minimum Cost (₹)
@@ -2035,7 +2969,9 @@ function App() {
                 <div>
                   <h2>{user.name}</h2>
                   <span className="category-badge">
-                    {user.role === "client"
+                    {user.role === "admin"
+                      ? "👑 Master Platform Administrator"
+                      : user.role === "client"
                       ? "Verified Customer"
                       : `Company-Verified Partner (${user.companyId || "FIX-EMP"}) • ${user.skill || "Technician"}`}
                   </span>
@@ -2093,13 +3029,7 @@ function App() {
                   <>
                     <div>
                       <label>Daily Working Hours (From — To)</label>
-                      <div
-                        style={{
-                          display: "grid",
-                          gridTemplateColumns: "1fr 1fr",
-                          gap: "10px",
-                        }}
-                      >
+                      <div className="form-grid-2">
                         <div>
                           <small style={{ color: "#94a3b8" }}>From Time</small>
                           <input
@@ -2133,35 +3063,21 @@ function App() {
                         }
                       />
                     </div>
-                    <div>
-                      <label>Company-Verified Certificate</label>
-                      <div className="proof-box" style={{ marginTop: "6px" }}>
-                        <p className="proof-label">
-                          ✅{" "}
-                          {user.skillProofName || "Company Certificate Verified"}
-                        </p>
-                        {user.skillProofPreview && (
-                          <img
-                            src={user.skillProofPreview}
-                            alt="Skill Proof"
-                            className="proof-img"
-                          />
-                        )}
-                      </div>
-                    </div>
                   </>
                 )}
 
-                <div>
-                  <label>Address</label>
-                  <textarea
-                    rows="2"
-                    value={user.address}
-                    onChange={(e) =>
-                      setUser({ ...user, address: e.target.value })
-                    }
-                  />
-                </div>
+                {user.role !== "admin" && (
+                  <div>
+                    <label>Address</label>
+                    <textarea
+                      rows="2"
+                      value={user.address}
+                      onChange={(e) =>
+                        setUser({ ...user, address: e.target.value })
+                      }
+                    />
+                  </div>
+                )}
 
                 <div className="profile-actions">
                   <button type="submit" className="confirm-btn">
@@ -2181,6 +3097,132 @@ function App() {
         )}
       </main>
 
+      {/* ================= MODAL: CLIENT RAISE COMPLAINT AGAINST WORKER ================= */}
+      {complaintModalBooking && (
+        <div className="modal-overlay">
+          <div className="modal-box">
+            <div className="modal-header">
+              <h3>🚨 Report Issue / Complaint</h3>
+              <button
+                className="close-btn"
+                onClick={() => setComplaintModalBooking(null)}
+              >
+                ✕
+              </button>
+            </div>
+
+            <p style={{ fontSize: "13px", color: "#cbd5e1", marginBottom: "14px" }}>
+              Reporting Worker: <strong>{complaintModalBooking.assignedServicer}</strong> (Booking #{complaintModalBooking.id} — {complaintModalBooking.serviceTitle})
+            </p>
+
+            <form onSubmit={handleRaiseComplaintSubmit} className="booking-form">
+              <div>
+                <label>Issue Category *</label>
+                <select
+                  value={complaintCategory}
+                  onChange={(e) => setComplaintCategory(e.target.value)}
+                >
+                  <option value="Late Arrival / No Show">⏰ Late Arrival / No Show</option>
+                  <option value="Incomplete / Poor Work Quality">🛠️ Incomplete / Poor Work Quality</option>
+                  <option value="Overcharging / Billing Dispute">💸 Overcharging / Billing Dispute</option>
+                  <option value="Unprofessional Behavior">⚠️ Unprofessional Behavior</option>
+                </select>
+              </div>
+
+              <div>
+                <label>Describe the Complaint in Detail *</label>
+                <textarea
+                  rows="3"
+                  required
+                  value={complaintDesc}
+                  onChange={(e) => setComplaintDesc(e.target.value)}
+                  placeholder="Explain what went wrong so the Master Admin can take action against the worker..."
+                />
+              </div>
+
+              <button type="submit" className="confirm-btn">
+                Submit Complaint to Admin
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ================= MODAL: ADMIN TAKE ACTION ON WORKER COMPLAINT ================= */}
+      {activeComplaintAction && (
+        <div className="modal-overlay">
+          <div className="modal-box">
+            <div className="modal-header">
+              <h3>⚖️ Admin Action — Complaint {activeComplaintAction.id}</h3>
+              <button
+                className="close-btn"
+                onClick={() => setActiveComplaintAction(null)}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="proof-box" style={{ marginBottom: "14px", marginTop: 0 }}>
+              <p style={{ fontSize: "13px" }}>
+                <strong>Worker:</strong> {activeComplaintAction.workerName} | <strong>Issue:</strong> {activeComplaintAction.category}
+              </p>
+              <p style={{ fontSize: "12.5px", color: "#cbd5e1", marginTop: "4px" }}>
+                {activeComplaintAction.description}
+              </p>
+            </div>
+
+            <form onSubmit={handleExecuteAdminComplaintAction} className="booking-form">
+              <div>
+                <label>Select Disciplinary / Resolution Action *</label>
+                <select
+                  value={adminActionType}
+                  onChange={(e) => setAdminActionType(e.target.value)}
+                >
+                  <option value="WARNING">⚠️ Issue Official Warning to Worker</option>
+                  <option value="REASSIGN">🔄 Reassign Job to Another Worker</option>
+                  <option value="SUSPEND">🚫 Suspend / Block Worker Account</option>
+                  <option value="RESOLVE_ONLY">✅ Mark Resolved with Note</option>
+                </select>
+              </div>
+
+              {adminActionType === "REASSIGN" && (
+                <div>
+                  <label>Select Replacement Technician *</label>
+                  <select
+                    value={reassignServicerName}
+                    onChange={(e) => setReassignServicerName(e.target.value)}
+                  >
+                    {servicersList
+                      .filter((s) => s.name !== activeComplaintAction.workerName)
+                      .map((s) => (
+                        <option key={s.id} value={s.name}>
+                          🛠️ {s.name} ({s.skill})
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              )}
+
+              <div>
+                <label>Admin Action Note / Instructions *</label>
+                <textarea
+                  rows="2"
+                  required
+                  value={adminActionNote}
+                  onChange={(e) => setAdminActionNote(e.target.value)}
+                  placeholder="Enter warning reason or resolution summary..."
+                />
+              </div>
+
+              <button type="submit" className="confirm-btn">
+                Execute Admin Action & Resolve
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ================= BOOKING MODAL ================= */}
       {selectedService && (
         <div className="modal-overlay">
           <div className="modal-box">
@@ -2302,15 +3344,27 @@ function App() {
                 </div>
               </div>
 
-              <div>
-                <label>Your Name</label>
-                <input
-                  type="text"
-                  required
-                  value={customerName}
-                  onChange={(e) => setCustomerName(e.target.value)}
-                />
+              <div className="form-grid-2">
+                <div>
+                  <label>Your Name</label>
+                  <input
+                    type="text"
+                    required
+                    value={customerName}
+                    onChange={(e) => setCustomerName(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label>Primary Mobile</label>
+                  <input
+                    type="tel"
+                    required
+                    value={customerPhone}
+                    onChange={(e) => setCustomerPhone(e.target.value)}
+                  />
+                </div>
               </div>
+
               <div>
                 <label>Email</label>
                 <input
@@ -2320,23 +3374,7 @@ function App() {
                   onChange={(e) => setCustomerEmail(e.target.value)}
                 />
               </div>
-              <div>
-                <label>Primary Mobile Number</label>
-                <input
-                  type="tel"
-                  required
-                  value={customerPhone}
-                  onChange={(e) => setCustomerPhone(e.target.value)}
-                />
-              </div>
-              <div>
-                <label>Additional Phone Number (Optional)</label>
-                <input
-                  type="tel"
-                  value={altPhone}
-                  onChange={(e) => setAltPhone(e.target.value)}
-                />
-              </div>
+
               <div>
                 <label>Service Address</label>
                 <textarea
@@ -2364,6 +3402,7 @@ function App() {
         </div>
       )}
 
+      {/* ================= BILLING MODAL ================= */}
       {billingBooking && (
         <div className="modal-overlay">
           <div className="modal-box">
@@ -2510,6 +3549,7 @@ function App() {
         </div>
       )}
 
+      {/* ================= UPI MODAL ================= */}
       {upiModalBooking && (
         <div className="modal-overlay">
           <div className="modal-box" style={{ maxWidth: "420px", textAlign: "center" }}>

@@ -8,20 +8,33 @@
 
 body {
   font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-  background-color: #090d16;
+  background-color: #060a13;
+  background-image: 
+    radial-gradient(at 15% 15%, rgba(16, 185, 129, 0.14) 0px, transparent 50%),
+    radial-gradient(at 85% 85%, rgba(59, 130, 246, 0.12) 0px, transparent 50%);
   color: #f8fafc;
   min-height: 100vh;
 }
 
-/* ================= NAVBAR ================= */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+textarea:-webkit-autofill,
+select:-webkit-autofill {
+  -webkit-box-shadow: 0 0 0 1000px #0b1120 inset !important;
+  -webkit-text-fill-color: #f8fafc !important;
+  caret-color: #f8fafc;
+  transition: background-color 5000s ease-in-out 0s;
+}
+
 .navbar {
   display: flex;
   justify-content: space-between;
   align-items: center;
   padding: 16px 40px;
-  background: rgba(15, 23, 42, 0.92);
-  backdrop-filter: blur(12px);
-  border-bottom: 1px solid #1e293b;
+  background: rgba(11, 17, 32, 0.85);
+  backdrop-filter: blur(16px);
+  border-bottom: 1px solid rgba(52, 211, 153, 0.15);
   position: sticky;
   top: 0;
   z-index: 100;
@@ -37,7 +50,9 @@ body {
 }
 
 .logo span {
-  color: #34d399;
+  background: linear-gradient(135deg, #34d399, #10b981);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
 }
 
 .nav-links {
@@ -51,12 +66,12 @@ body {
   border: 1.5px solid transparent;
   color: #94a3b8;
   padding: 9px 16px;
-  border-radius: 10px;
+  border-radius: 12px;
   font-family: inherit;
   font-size: 14px;
   font-weight: 700;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: all 0.25s ease;
 }
 
 .nav-links button:hover {
@@ -65,24 +80,25 @@ body {
 }
 
 .nav-links button.active {
-  background: rgba(16, 185, 129, 0.16);
+  background: rgba(16, 185, 129, 0.15);
   color: #34d399;
-  border-color: rgba(52, 211, 153, 0.35);
+  border-color: rgba(52, 211, 153, 0.4);
+  box-shadow: 0 0 15px rgba(16, 185, 129, 0.15);
 }
 
 .user-nav-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
 }
 
 .user-pill {
   display: flex;
   align-items: center;
-  gap: 8px;
-  background: #131c31;
-  border: 1px solid #1e293b;
-  padding: 5px 14px 5px 6px;
+  gap: 9px;
+  background: #111827;
+  border: 1px solid #1f2937;
+  padding: 5px 15px 5px 6px;
   border-radius: 999px;
   cursor: pointer;
   font-size: 13.5px;
@@ -94,8 +110,8 @@ body {
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #10b981, #059669);
-  color: #052e16;
+  background: linear-gradient(135deg, #34d399, #059669);
+  color: #022c22;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -103,11 +119,11 @@ body {
 }
 
 .logout-btn {
-  background: rgba(239, 68, 68, 0.15);
+  background: rgba(239, 68, 68, 0.12);
   color: #fca5a5;
   border: 1px solid rgba(239, 68, 68, 0.35);
-  padding: 8px 14px;
-  border-radius: 10px;
+  padding: 8px 15px;
+  border-radius: 12px;
   font-family: inherit;
   font-size: 13px;
   font-weight: 700;
@@ -120,7 +136,6 @@ body {
   color: #ffffff;
 }
 
-/* ================= MAIN CONTAINER & HERO ================= */
 .main-content {
   max-width: 1200px;
   margin: 0 auto;
@@ -128,12 +143,12 @@ body {
 }
 
 .hero-banner {
-  background: linear-gradient(135deg, #064e3b 0%, #0f172a 65%, #131c31 100%);
-  border: 1px solid rgba(52, 211, 153, 0.28);
-  padding: 36px 32px;
+  background: linear-gradient(135deg, rgba(6, 78, 59, 0.85) 0%, rgba(15, 23, 42, 0.95) 65%, rgba(17, 24, 39, 0.95) 100%);
+  border: 1px solid rgba(52, 211, 153, 0.3);
+  padding: 36px 34px;
   border-radius: 24px;
   margin-bottom: 28px;
-  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 20px 45px rgba(0, 0, 0, 0.45);
 }
 
 .hero-banner h1 {
@@ -148,7 +163,6 @@ body {
   font-size: 15px;
 }
 
-/* ================= FILTER PILLS ================= */
 .filter-bar {
   display: flex;
   gap: 10px;
@@ -157,31 +171,24 @@ body {
 }
 
 .filter-btn {
-  background: #131c31;
+  background: #111827;
   color: #94a3b8;
-  border: 1.5px solid #1e293b;
+  border: 1.5px solid #1f2937;
   padding: 9px 18px;
   border-radius: 999px;
   font-family: inherit;
   font-size: 13.5px;
   font-weight: 700;
   cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.filter-btn:hover {
-  border-color: #34d399;
-  color: #ffffff;
 }
 
 .filter-btn.active {
-  background: linear-gradient(135deg, #10b981, #059669);
-  color: #052e16;
-  border-color: #10b981;
+  background: linear-gradient(135deg, #34d399, #059669);
+  color: #022c22;
+  border-color: #34d399;
   font-weight: 800;
 }
 
-/* ================= SERVICE CARDS GRID ================= */
 .services-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
@@ -189,27 +196,26 @@ body {
 }
 
 .service-card {
-  background: #131c31;
-  border: 1.5px solid #1e293b;
-  border-radius: 20px;
+  background: rgba(17, 24, 39, 0.85);
+  border: 1.5px solid #1f2937;
+  border-radius: 22px;
   padding: 24px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  transition: transform 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+  transition: transform 0.25s ease, border-color 0.25s ease;
 }
 
 .service-card:hover {
   transform: translateY(-5px);
   border-color: #34d399;
-  box-shadow: 0 18px 36px rgba(16, 185, 129, 0.14);
 }
 
 .category-badge {
   display: inline-block;
   background: rgba(16, 185, 129, 0.15);
   color: #34d399;
-  border: 1px solid rgba(52, 211, 153, 0.3);
+  border: 1px solid rgba(52, 211, 153, 0.35);
   padding: 4px 12px;
   border-radius: 999px;
   font-size: 12px;
@@ -235,7 +241,7 @@ body {
   justify-content: space-between;
   align-items: center;
   padding-top: 16px;
-  border-top: 1px solid #1e293b;
+  border-top: 1px solid #1f2937;
 }
 
 .price-tag {
@@ -253,7 +259,7 @@ body {
 
 .book-btn {
   background: linear-gradient(135deg, #10b981 0%, #059669 100%);
-  color: #052e16;
+  color: #022c22;
   border: none;
   padding: 10px 18px;
   border-radius: 12px;
@@ -261,15 +267,8 @@ body {
   font-size: 13.5px;
   font-weight: 800;
   cursor: pointer;
-  transition: all 0.2s ease;
 }
 
-.book-btn:hover {
-  transform: scale(1.03);
-  box-shadow: 0 8px 18px rgba(16, 185, 129, 0.35);
-}
-
-/* ================= BOOKINGS & ADMIN TABLES ================= */
 .bookings-section h2,
 .admin-section h2 {
   font-size: 24px;
@@ -278,8 +277,8 @@ body {
 }
 
 .empty-msg {
-  background: #131c31;
-  border: 1px dashed #334155;
+  background: #111827;
+  border: 1px dashed #374151;
   padding: 36px;
   border-radius: 18px;
   text-align: center;
@@ -294,8 +293,8 @@ body {
 }
 
 .booking-card {
-  background: #131c31;
-  border: 1.5px solid #1e293b;
+  background: #111827;
+  border: 1.5px solid #1f2937;
   border-radius: 20px;
   padding: 22px;
 }
@@ -334,8 +333,8 @@ body {
 }
 
 .stat-box {
-  background: #131c31;
-  border: 1.5px solid #1e293b;
+  background: #111827;
+  border: 1.5px solid #1f2937;
   padding: 20px;
   border-radius: 18px;
 }
@@ -355,42 +354,41 @@ body {
 .admin-table {
   width: 100%;
   border-collapse: collapse;
-  background: #131c31;
+  background: #111827;
   border-radius: 16px;
   overflow: hidden;
-  border: 1px solid #1e293b;
+  border: 1px solid #1f2937;
 }
 
 .admin-table th,
 .admin-table td {
   padding: 14px 16px;
   text-align: left;
-  border-bottom: 1px solid #1e293b;
+  border-bottom: 1px solid #1f2937;
   font-size: 14px;
 }
 
 .admin-table th {
-  background: #0f172a;
+  background: #0b1120;
   color: #34d399;
   font-weight: 700;
 }
 
 .status-select {
-  background: #090d16;
+  background: #0b1120;
   color: #f8fafc;
-  border: 1.5px solid #334155;
+  border: 1.5px solid #374151;
   padding: 7px 10px;
   border-radius: 8px;
   font-family: inherit;
   font-size: 13px;
 }
 
-/* ================= FORMS, MODAL & PROFILE ================= */
 .modal-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.75);
-  backdrop-filter: blur(6px);
+  background: rgba(2, 6, 23, 0.82);
+  backdrop-filter: blur(10px);
   display: flex;
   justify-content: center;
   align-items: center;
@@ -399,29 +397,32 @@ body {
 }
 
 .modal-box {
-  background: #131c31;
-  border: 1.5px solid #334155;
-  border-radius: 24px;
-  padding: 28px;
+  background: linear-gradient(160deg, #111827 0%, #0b1120 100%);
+  border: 1.5px solid rgba(52, 211, 153, 0.25);
+  border-radius: 26px;
+  padding: 32px;
   width: 100%;
-  max-width: 480px;
+  max-width: 500px;
   max-height: 90vh;
   overflow-y: auto;
+  box-shadow: 0 28px 60px rgba(0, 0, 0, 0.75);
 }
 
 .modal-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 18px;
+  margin-bottom: 20px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #1f2937;
 }
 
 .close-btn {
-  background: #1e293b;
+  background: #1f2937;
   color: #ffffff;
   border: none;
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
   cursor: pointer;
   font-weight: 700;
@@ -430,28 +431,30 @@ body {
 .booking-form {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 18px;
 }
 
 .booking-form label {
   display: block;
   font-size: 13px;
   font-weight: 700;
-  color: #cbd5e1;
-  margin-bottom: 6px;
+  color: #e2e8f0;
+  margin-bottom: 7px;
 }
 
 .booking-form input,
 .booking-form textarea,
 .booking-form select {
   width: 100%;
-  background: #090d16;
-  border: 1.5px solid #334155;
+  min-height: 46px;
+  background: rgba(11, 17, 32, 0.95);
+  border: 1.5px solid #263244;
   color: #f8fafc;
-  padding: 11px 14px;
-  border-radius: 12px;
+  padding: 12px 15px;
+  border-radius: 13px;
   font-family: inherit;
   font-size: 14px;
+  transition: all 0.25s ease;
 }
 
 .booking-form input:focus,
@@ -459,20 +462,93 @@ body {
 .booking-form select:focus {
   outline: none;
   border-color: #34d399;
+  box-shadow: 0 0 0 4px rgba(52, 211, 153, 0.16);
+}
+
+.form-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+@media (max-width: 560px) {
+  .form-grid-2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.section-divider-label {
+  font-size: 11.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.9px;
+  color: #34d399;
+  margin-top: 4px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(52, 211, 153, 0.2);
+}
+
+.inline-verify-row {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.inline-verify-row input,
+.inline-verify-row select {
+  flex: 1;
+}
+
+.verify-action-btn {
+  background: linear-gradient(135deg, #34d399, #059669);
+  color: #022c22;
+  border: none;
+  padding: 0 18px;
+  border-radius: 13px;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.verify-card-box {
+  background: rgba(11, 17, 32, 0.75);
+  border: 1.5px dashed #334155;
+  border-radius: 15px;
+  padding: 15px 16px;
+}
+
+.file-upload-zone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 18px;
+  border-radius: 14px;
+  border: 1.5px dashed #334155;
+  background: rgba(11, 17, 32, 0.85);
+  cursor: pointer;
+  text-align: center;
+}
+
+.file-upload-zone input[type="file"] {
+  display: none;
 }
 
 .slot-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  gap: 10px;
 }
 
 .slot-btn {
-  background: #090d16;
+  background: #0b1120;
   color: #cbd5e1;
-  border: 1.5px solid #334155;
-  padding: 9px;
-  border-radius: 10px;
+  border: 1.5px solid #263244;
+  padding: 10px;
+  border-radius: 11px;
   font-family: inherit;
   font-size: 12.5px;
   font-weight: 700;
@@ -487,28 +563,26 @@ body {
 
 .confirm-btn {
   width: 100%;
-  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
-  color: #052e16;
+  min-height: 48px;
+  background: linear-gradient(135deg, #34d399 0%, #10b981 50%, #059669 100%);
+  color: #022c22;
   border: none;
-  padding: 13px 18px;
-  border-radius: 12px;
+  padding: 14px 20px;
+  border-radius: 14px;
   font-family: inherit;
-  font-size: 14.5px;
+  font-size: 15px;
   font-weight: 800;
   cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.confirm-btn:hover {
-  box-shadow: 0 8px 20px rgba(16, 185, 129, 0.35);
+  margin-top: 4px;
+  box-shadow: 0 8px 22px rgba(16, 185, 129, 0.28);
 }
 
 .proof-box {
   margin-top: 12px;
   padding: 12px;
-  background: #090d16;
+  background: #0b1120;
   border-radius: 12px;
-  border: 1px solid #1e293b;
+  border: 1px solid #1f2937;
 }
 
 .proof-label {
@@ -552,25 +626,27 @@ body {
   color: #fbbf24;
 }
 
-/* ================= LOGIN & SIGNUP PAGE ================= */
 .auth-wrapper {
   min-height: 100vh;
   display: flex;
   justify-content: center;
   align-items: center;
-  padding: 24px;
-  background: radial-gradient(circle at top right, rgba(16, 185, 129, 0.16), transparent 45%),
-              radial-gradient(circle at bottom left, rgba(6, 78, 59, 0.35), transparent 50%);
+  padding: 32px 20px;
+  background: 
+    radial-gradient(circle at 20% 20%, rgba(16, 185, 129, 0.2), transparent 45%),
+    radial-gradient(circle at 80% 80%, rgba(59, 130, 246, 0.16), transparent 50%),
+    #060a13;
 }
 
 .auth-card {
   width: 100%;
-  max-width: 450px;
-  background: linear-gradient(145deg, #131c31 0%, #0f172a 100%);
+  max-width: 470px;
+  background: rgba(17, 24, 39, 0.88);
+  backdrop-filter: blur(20px);
   color: #f8fafc;
-  padding: 36px 32px;
-  border-radius: 26px;
-  box-shadow: 0 24px 50px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(52, 211, 153, 0.25);
+  padding: 40px 36px;
+  border-radius: 28px;
+  box-shadow: 0 25px 60px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(52, 211, 153, 0.25);
   position: relative;
   overflow: hidden;
 }
@@ -582,21 +658,23 @@ body {
   left: 0;
   right: 0;
   height: 5px;
-  background: linear-gradient(90deg, #10b981, #34d399, #059669);
+  background: linear-gradient(90deg, #34d399, #10b981, #3b82f6);
 }
 
 .auth-brand {
   text-align: center;
-  margin-bottom: 24px;
+  margin-bottom: 26px;
 }
 
 .auth-brand h1 {
-  font-size: 34px;
+  font-size: 36px;
   font-weight: 800;
 }
 
 .auth-brand span {
-  color: #34d399;
+  background: linear-gradient(135deg, #34d399, #10b981);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
 }
 
 .auth-brand p {
@@ -607,20 +685,20 @@ body {
 
 .auth-role-tabs {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  background: #090d16;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 8px;
+  background: #0b1120;
   padding: 6px;
-  border-radius: 14px;
-  border: 1.5px solid #1e293b;
-  margin-bottom: 22px;
+  border-radius: 15px;
+  border: 1.5px solid #1f2937;
+  margin-bottom: 24px;
 }
 
 .auth-role-tabs button {
   background: transparent;
   border: none;
   padding: 11px 10px;
-  border-radius: 10px;
+  border-radius: 11px;
   font-family: inherit;
   font-size: 13.5px;
   font-weight: 700;
@@ -629,46 +707,14 @@ body {
 }
 
 .auth-role-tabs button.active {
-  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
-  color: #052e16;
+  background: linear-gradient(135deg, #34d399 0%, #059669 100%);
+  color: #022c22;
   font-weight: 800;
-}
-
-.demo-login-box {
-  margin-top: 20px;
-  padding-top: 16px;
-  border-top: 1px dashed #334155;
-  text-align: center;
-}
-
-.demo-login-box p {
-  font-size: 12px;
-  color: #94a3b8;
-  font-weight: 600;
-  margin-bottom: 10px;
-}
-
-.demo-btns {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-
-.demo-btns button {
-  background: #090d16;
-  color: #34d399;
-  border: 1.5px solid #065f46;
-  padding: 9px 12px;
-  border-radius: 10px;
-  font-family: inherit;
-  font-size: 12.5px;
-  font-weight: 700;
-  cursor: pointer;
 }
 
 .auth-switch-text {
   text-align: center;
-  margin-top: 18px;
+  margin-top: 22px;
   font-size: 13.5px;
   color: #94a3b8;
 }
@@ -678,9 +724,9 @@ body {
   font-weight: 700;
   cursor: pointer;
   text-decoration: underline;
+  margin-left: 4px;
 }
 
-/* ================= PROFILE PAGE ================= */
 .profile-section {
   display: flex;
   justify-content: center;
@@ -689,12 +735,11 @@ body {
 .profile-card {
   width: 100%;
   max-width: 560px;
-  background: #131c31;
+  background: #111827;
   color: #f8fafc;
   padding: 32px;
-  border-radius: 22px;
-  border: 1.5px solid #1e293b;
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.4);
+  border-radius: 24px;
+  border: 1.5px solid #1f2937;
 }
 
 .profile-header {
@@ -703,15 +748,15 @@ body {
   gap: 16px;
   margin-bottom: 24px;
   padding-bottom: 18px;
-  border-bottom: 1px solid #1e293b;
+  border-bottom: 1px solid #1f2937;
 }
 
 .profile-avatar-lg {
   width: 64px;
   height: 64px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #10b981, #059669);
-  color: #052e16;
+  background: linear-gradient(135deg, #34d399, #059669);
+  color: #022c22;
   font-size: 28px;
   font-weight: 800;
   display: flex;
@@ -747,28 +792,32 @@ body {
   font-weight: 700;
   cursor: pointer;
 }
-* {
-  box-sizing: border-box;
-}
 
 textarea {
   resize: none !important;
+}
+.profile-card input,
+.profile-card select,
+.profile-card textarea,
+.admin-section input,
+.admin-section select {
   width: 100%;
-  max-width: 100%;
+  min-height: 44px;
+  background: rgba(11, 17, 32, 0.95);
+  border: 1.5px solid #263244;
+  color: #f8fafc;
+  padding: 11px 14px;
+  border-radius: 12px;
+  font-family: inherit;
+  font-size: 14px;
+  margin-top: 6px;
 }
 
-input,
-select,
-textarea {
-  width: 100%;
-  max-width: 100%;
-}
-
-.auth-card,
-.modal-box,
-.profile-card,
-.service-card,
-.booking-card {
-  max-width: 100%;
-  overflow-x: hidden;
+.profile-card input:focus,
+.profile-card select:focus,
+.admin-section input:focus,
+.admin-section select:focus {
+  outline: none;
+  border-color: #34d399;
+  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.16);
 }
